@@ -1,0 +1,31 @@
+{
+  "date": "2026-10-20",
+  "environment": "local production build",
+  "checks": {
+    "memberPage": {
+      "status": 200,
+      "passed": true
+    },
+    "adminPage": {
+      "status": 200,
+      "passed": true
+    },
+    "unauthenticatedDashboard": {
+      "status": 401,
+      "passed": true
+    },
+    "legacyCallsDisabled": {
+      "status": 404,
+      "passed": true
+    },
+    "authenticatedDashboard": {
+      "status": 200,
+      "passed": true,
+      "total": 31
+    },
+    "reportDownload": {
+      "status": 200,
+      "passed": true
+    }
+  }
+}

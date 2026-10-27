@@ -1,0 +1,8 @@
+{
+  "date": "2026-10-20",
+  "syntheticContextOnly": true,
+  "microphoneConnected": false,
+  "participantToken": 200,
+  "conversationInit": 200,
+  "cleanup": 200
+}

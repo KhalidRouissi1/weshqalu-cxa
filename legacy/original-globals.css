@@ -1,0 +1,261 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --basalt: #0E1613;
+    --saudi: #006C35;
+    --paper: #E9EBE5;
+    --ink: #1A241F;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: 'Readex Pro', system-ui, sans-serif;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-weight: 300;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /*
+    Reem Kufi sets tight, and its geometric forms make adjacent words read as
+    one. Word-spacing separates them without prising apart the letter joins the
+    way letter-spacing would.
+  */
+  h1, h2, h3 {
+    font-family: 'Reem Kufi', system-ui, sans-serif;
+    font-weight: 600;
+    word-spacing: 0.09em;
+  }
+
+  /* Codes, phone numbers, timestamps and figures read as record, not prose. */
+  [dir='ltr'],
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One visible focus treatment everywhere, keyboard-only. */
+  :focus-visible {
+    outline: 2px solid var(--saudi);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  ::selection {
+    background: #006C35;
+    color: #F7F8F5;
+  }
+
+  ::placeholder {
+    color: #66716B;
+  }
+}
+
+@layer components {
+  /* ------------------------------------------------------------------
+     The shemagh weave — lifted from the headscarf in the شفالوا mark.
+     Fine 45° crosshatch over a bolder square grid, exactly the ghutra
+     weave. Inherits `color`, so opacity is controlled per use.
+     ------------------------------------------------------------------ */
+  .weave {
+    background-image:
+      repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 9px),
+      repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 9px),
+      repeating-linear-gradient(0deg, currentColor 0 1px, transparent 1px 36px),
+      repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 36px);
+  }
+
+  /*
+    Small utility label.
+
+    Deliberately NOT letter-spaced or uppercased: both are Latin devices.
+    Arabic is cursive, so tracking prises the joins apart and opens gaps
+    inside words, and uppercase does nothing at all. A label reads as a label
+    here through size, weight and colour instead. Readex Pro leads the stack
+    because IBM Plex Mono carries no Arabic — a mono-first label silently fell
+    back to whatever Arabic face the OS happened to have.
+  */
+  .eyebrow {
+    font-family: 'Readex Pro', system-ui, sans-serif;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .field {
+    width: 100%;
+    background-color: #F7F8F5;
+    /*
+      3:1 against the card behind it. A field's border is its only visual
+      boundary here (field and card share a background), so it has to clear the
+      non-text contrast threshold on its own.
+    */
+    border: 1px solid #8E988E;
+    border-radius: 5px;
+    padding: 0.75rem 0.875rem;
+    font-size: 0.9375rem;
+    font-weight: 300;
+    color: #1A241F;
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+
+  .field:hover:not(:focus) {
+    border-color: #6E7A72;
+  }
+
+  .field:focus {
+    outline: none;
+    background-color: #fff;
+    border-color: #006C35;
+    box-shadow: 0 0 0 3px rgba(0, 108, 53, 0.12);
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #1A241F;
+    margin-bottom: 0.4375rem;
+  }
+
+  /* Buttons ------------------------------------------------------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 5px;
+    font-weight: 500;
+    font-size: 0.9375rem;
+    padding: 0.8125rem 1.25rem;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn-primary {
+    background-color: #006C35;
+    color: #F7F8F5;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: #00542A;
+  }
+
+  .btn-primary:disabled {
+    background-color: #BFC7B9;
+    color: #F7F8F5;
+    cursor: not-allowed;
+  }
+
+  .btn-quiet {
+    background-color: transparent;
+    color: #1A241F;
+    border: 1px solid #D3D9CE;
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    border-color: #006C35;
+    color: #006C35;
+  }
+
+  .btn-danger {
+    background-color: transparent;
+    color: #A8321C;
+    border: 1px solid rgba(168, 50, 28, 0.3);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: #F6E7E3;
+    border-color: #A8321C;
+  }
+
+  /* Panels -------------------------------------------------------- */
+  .panel {
+    background-color: #F7F8F5;
+    border: 1px solid #D3D9CE;
+    border-radius: 8px;
+  }
+
+  /* Pills — status and meaning, never decoration. */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 3px;
+    padding: 0.1875rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* The one sustained animation on the site: proof the agent is hearing you. */
+  .listen-bar {
+    width: 3px;
+    border-radius: 2px;
+    transform-origin: bottom;
+    animation: listen 900ms ease-in-out infinite;
+  }
+}
+
+@keyframes listen {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Charts: strip Recharts' default focus rectangles, keep our own. */
+.recharts-wrapper:focus,
+.recharts-surface:focus {
+  outline: none;
+}
+
+.recharts-cartesian-axis-tick text {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  fill: #55625A;
+}
+
+/* Quality floor: honour reduced-motion for every animation on the page. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Thin, unobtrusive scrollbars on dense admin surfaces. */
+.scroll-slim {
+  scrollbar-width: thin;
+  scrollbar-color: #BFC7B9 transparent;
+}
+
+.scroll-slim::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.scroll-slim::-webkit-scrollbar-thumb {
+  background-color: #BFC7B9;
+  border-radius: 4px;
+}
+
+.scroll-slim::-webkit-scrollbar-track {
+  background-color: transparent;
+}
