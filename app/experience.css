@@ -2257,3 +2257,82 @@ select {
 .restore-member-tracking label { display:block; font-size:14px; margin-bottom:8px; }
 .restore-member-tracking>div { display:flex; gap:12px; }
 .restore-member-tracking input { flex:1; min-width:0; }
+
+/* Membership application and evidence-based improvement workflow. */
+.membership-journey { width: min(1060px, 100%); margin: 0 auto; padding: 36px; }
+.journey-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 16px; }
+.journey-tabs button { padding: 11px 20px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font-weight: 600; }
+.journey-tabs button.active { color: #fff; background: var(--teal); border-color: var(--teal); }
+.journey-demo-note { padding: 14px 18px; border-right: 3px solid var(--teal); background: var(--sky); margin-bottom: 24px; font-size: .9rem; }
+.journey-quiz fieldset { border: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.journey-quiz legend { font-size: 1rem; font-weight: 600; padding-top: 12px; }
+.journey-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; }
+.journey-choices label { display: flex; gap: 12px; align-items: center; min-width: 0; min-height: 64px; margin: 0; cursor: pointer; padding: 16px 20px; font-size: 1rem; line-height: 1.75; background: var(--paper); border: 1px solid transparent; border-radius: 8px; }
+.journey-choices label:has(input:checked) { background: var(--sky); border-color: var(--teal); }
+.journey-choices input[type="radio"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; padding: 0; accent-color: var(--teal); }
+.journey-choices label span { flex: 1; min-width: 0; white-space: normal; }
+.journey-recommendation { margin: 20px 0; padding: 20px; background: var(--sky); border-radius: 10px; }
+.journey-recommendation strong { font-size: 1.1rem; }
+.journey-plans, .journey-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 24px 0; }
+.journey-plans article { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.journey-plans article.recommended { border: 2px solid var(--teal); }
+.journey-plans article h2, .journey-metrics h2 { font-size: 1.1rem; }
+.journey-plans article small { color: var(--muted); margin-bottom: auto; }
+.journey-price { font-size: 2rem; font-weight: 700; color: var(--teal); }
+.journey-price span { font-size: .9rem; font-weight: 400; }
+.journey-form { display: grid; gap: 20px; margin-bottom: 24px; }
+.journey-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.journey-form label { display: flex; flex-direction: column; gap: 8px; font-weight: 500; }
+.journey-form form { display: grid; gap: 20px; }
+.journey-form input, .journey-form select, .journey-form textarea { width: 100%; min-width: 0; }
+.journey-reference-controls { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.journey-reference-controls input[readonly] { flex: 1; min-width: 0; background: var(--paper); font-weight: 600; }
+.journey-reference-controls button { flex-shrink: 0; }
+.journey-reference small { color: var(--muted); }
+.journey-copy-status { display: block; color: var(--teal-dark); font-size: .875rem; }
+.journey-status-check { display: grid; gap: 8px; }
+.journey-refresh[aria-busy="true"] { cursor: wait; }
+.journey-check-result { color: var(--teal-dark); font-size: .9375rem; }
+.journey-check-result:empty { display: none; }
+.journey-check-result small { display: block; color: var(--muted); }
+.journey-completion-actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+.journey-field-error { color: #a93030; }
+.journey-form [aria-invalid="true"] { border-color: #a93030; }
+.journey-timeline { border-right: 2px solid var(--line); padding-right: 24px; margin: 8px 10px; list-style: none; }
+.journey-timeline li { position: relative; padding-bottom: 20px; }
+.journey-timeline li::before { position: absolute; content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); right: -30px; top: 10px; }
+.journey-timeline small, .journey-log-item small, .journey-application-row small { display: block; color: var(--muted); font-size: .875rem; }
+.journey-application-list { display: grid; gap: 10px; margin: 20px 0; }
+.journey-application-row { width: 100%; display: grid; grid-template-columns: 1.3fr 1fr 1fr .7fr; gap: 20px; text-align: right; align-items: center; }
+.journey-application-row:hover { border-color: var(--teal); background: var(--sky); }
+.journey-metrics article > strong { font-size: 2rem; color: var(--teal); }
+.journey-table-wrap { overflow-x: auto; }
+.journey-table { width: 100%; border-collapse: collapse; text-align: right; }
+.journey-table td, .journey-table th { padding: 14px; border-bottom: 1px solid var(--line); }
+.journey-table td small { display: block; color: var(--muted); font-size: .875rem; max-width: 600px; }
+.journey-log-item { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.journey-admin { display: grid; gap: 20px; }
+@media (max-width: 760px) {
+ .membership-journey { padding: 24px 16px; }
+ .membership-journey h1 { font-size: 1.6rem; }
+ .journey-plans, .journey-metrics, .journey-form-grid { grid-template-columns: 1fr; }
+ .journey-application-row { grid-template-columns: 1fr 1fr; gap: 12px; }
+ .journey-tabs button { flex: 1; padding: 10px; font-size: .875rem; }
+ .journey-form .cxa-row { flex-wrap: wrap; }
+ .journey-reference-controls { flex-wrap: wrap; }
+ .journey-reference-controls input[readonly] { flex-basis: 100%; }
+}
+
+/* Keep request lookup stable while the service is loading or unavailable. */
+.restore-member-tracking input { min-width: 0; }
+.restore-member-tracking .restore-lookup-button { flex: 0 0 9rem; min-width: 9rem; white-space: nowrap; }
+.restore-lookup-button[aria-busy="true"] { cursor: wait; }
+.member-request-status { min-height: 58px; padding-bottom: 12px; }
+.member-request-status .cxa-notice { margin: 0; }
+.member-requests .cxa-pagination { min-height: 52px; }
+.member-requests .cxa-pagination button { min-width: 76px; }
+.member-requests .cxa-pagination span { min-width: 150px; text-align: center; }
+@media (max-width: 540px) {
+ .restore-member-tracking > div { flex-wrap: wrap; }
+ .restore-member-tracking input { flex-basis: 100%; }
+}

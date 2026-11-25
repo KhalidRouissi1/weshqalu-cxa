@@ -13,10 +13,13 @@ import AdminInbox from "./AdminInbox";
 import AdminJourney from "./AdminJourney";
 import AdminRecommendations from "./AdminRecommendations";
 import AdminKnowledge from "./AdminKnowledge";
+import AdminMembership from "./AdminMembership";
 import AdminReports from "./AdminReports";
 
 type Tab = AdminTab;
 const tabs: [Tab, string, string][] = [
+  ["applications", "طلبات العضوية", "book"],
+  ["improvement", "الأسئلة والفجوات", "bulb"],
   ["overview", "نظرة اليوم", "chart"],
   ["feedback", "طلبات الأعضاء", "message"],
   ["tasks", "مهام الفريق", "check"],
@@ -127,6 +130,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
       setError((e as Error).message);
     }
   };
+  const membershipTab = tab === "applications" || tab === "improvement";
   const metrics = report?.metrics;
   const frequent =
     report?.problems.filter((p) => p.evidenceIds.length > 1).length || 0;
@@ -206,6 +210,10 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
             </h1>
           </div>
           <div className="cxa-row">
+            {report?.demoEnabled && <button className="cxa-text-button" onClick={async () => {
+              try { await api("session", send({ role: "member", demo: true })); window.location.assign("/"); }
+              catch (e) { setError((e as Error).message); }
+            }}>مساحة العضو</button>}
             <button
               className="cxa-icon-button ops-mobile-logout"
               onClick={onLogout}
@@ -222,13 +230,13 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
                 ? "التحديث التلقائي مفعّل"
                 : "تفعيل التحديث التلقائي"}
             </button>
-            <a
+            {!membershipTab && <a
               className="cxa-button quiet"
               href={`/api/cxa/report/pdf?${query}`}
             >
               <Icon name="download" size={17} />
               تنزيل PDF
-            </a>
+            </a>}
             <button
               className="cxa-icon-button"
               aria-label="تحديث البيانات"
@@ -250,7 +258,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
               موقع الجمعية ↗
             </a>
           </div>
-          <details className="ops-filter-details">
+          {!membershipTab && <details className="ops-filter-details">
             <summary>
               تصفية العرض{" "}
               <span>
@@ -338,7 +346,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
                     : ""}
               </span>
             </div>
-          </details>
+          </details>}
           {error && <Notice error>{error}</Notice>}
           {notice && <Notice>{notice}</Notice>}
           {!report && loading ? (
@@ -359,6 +367,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
             </button>
           ) : (
             <>
+              {(tab === "applications" || tab === "improvement") && <AdminMembership mode={tab} refreshToken={refresh} />}
               {tab === "overview" && <AdminOverview {...panelProps} />}
               {tab === "feedback" && <AdminInbox {...panelProps} />}
               {tab === "tasks" && (

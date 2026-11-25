@@ -1,3 +1,5 @@
+import { handleJourney } from "../../../../services/cxa/journey";
+import { questionGroup } from "../../../../domain/membership";
 import { generatePDF } from "../../../../services/cxa/pdf";
 import {
   decorateFeedback,
@@ -302,6 +304,7 @@ async function handle(
         201,
       );
     }
+    if (path[0] === "journey") return await handleJourney(request, path.slice(1), session);
     if (!session) fail(401, "سجّل الدخول للمتابعة.");
     if (path[0] === "voice")
       return handleVoice(request, path.slice(1), session!);
@@ -365,15 +368,13 @@ async function handle(
       const question = contextual ? `${context}\n${text}` : text;
       const analysis = await analyzeFeedback(question);
       const state = await readState();
-      return json({
-        answer: answerFromKnowledge(
-          question,
-          analysis,
-          state.knowledge,
-          session!.demo,
-        ),
-        analysis,
-      });
+      const answer = answerFromKnowledge(question, analysis, state.knowledge, session!.demo);
+      const questionId = randomUUID();
+      await transaction(current => { current.questions.push({
+        id: questionId, memberId: session!.memberId!, demo: session!.demo, text,
+        group: questionGroup(text, analysis.topics[0]), answer, helpful: null, createdAt: new Date().toISOString(),
+      }); });
+      return json({ answer, analysis, questionId });
     }
     if (method === "GET" && route === "feedback") {
       const state = await readState();
@@ -973,6 +974,7 @@ async function handle(
         await transaction((state) => {
           const seed = seedState();
           for (const key of [
+            "applications", "questions", "formStarts",
             "members",
             "feedback",
             "knowledge",

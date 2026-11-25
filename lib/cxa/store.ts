@@ -11,6 +11,7 @@ const globalStore = globalThis as unknown as {
   cxaPool?: Pool;
 };
 const tables = [
+  "applications", "questions", "formStarts",
   "members",
   "feedback",
   "knowledge",
@@ -25,6 +26,7 @@ const tableName = (name: string) =>
 export const demoEnabled = () => process.env.CXA_DEMO_MODE !== "false";
 const emptyState = (): State => ({
   version: 1,
+  applications: [], questions: [], formStarts: [],
   members: [],
   feedback: [],
   knowledge: [],

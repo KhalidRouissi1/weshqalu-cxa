@@ -12,6 +12,7 @@ import { Brand, Icon, Notice, date } from "./Shared";
 import SubmissionForm from "./SubmissionForm";
 import MemberVoicePanel from "./MemberVoicePanel";
 import type { VoiceLine } from "../../services/cxa/voice-transcript";
+import MembershipJourney from "./MembershipJourney";
 import SourceDialog from "./SourceDialog";
 
 type Membership = {
@@ -29,6 +30,7 @@ type Turn = {
   membership?: Membership;
   request?: Request;
   helpful?: boolean;
+  questionId?: string;
 };
 const statusLabel = (status: string) =>
   ["resolved", "closed"].includes(status)
@@ -51,9 +53,11 @@ export default function MemberView({
 }) {
   const [lookup, setLookup] = useState("");
   const [copiedRef, setCopiedRef] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  useEffect(() => { api<{ enabled: boolean }>("voice/config").then(r => setVoiceEnabled(r.enabled)).catch(() => {}); }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceLines, setVoiceLines] = useState<VoiceLine[]>([]);
-  const [view, setView] = useState<"conversation" | "requests" | "submission">(
+  const [view, setView] = useState<"conversation" | "requests" | "submission" | "membership">(
     "conversation",
   );
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -62,15 +66,26 @@ export default function MemberView({
   const [mode, setMode] = useState<"question" | "feedback">("question");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [requestError, setRequestError] = useState("");
+  const [listError, setListError] = useState("");
+  const [tracking, setTracking] = useState(false);
   const [records, setRecords] = useState<Request[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<Request | null>(null);
   const [source, setSource] = useState<Knowledge | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const requestDetails = useRef<HTMLElement>(null);
+  const requestsHeading = useRef<HTMLDivElement>(null);
+  const pageScrollPending = useRef(false);
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (view === "requests" && selectedId) requestDetails.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [view, selectedId]);
   const storageKey = `cxa-conversation-v2:${session.memberId}`;
   useEffect(() => {
     try {
@@ -97,21 +112,43 @@ export default function MemberView({
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    api<{ items: Request[]; total: number }>(`feedback?page=${page}`, {
+    setListError("");
+    api<{ items: Request[]; total: number; page: number }>(`feedback?page=${requestedPage}`, {
       signal: controller.signal,
     })
       .then((r) => {
+        if (controller.signal.aborted) return;
         setRecords(r.items);
         setTotal(r.total);
+        setPage(r.page);
+        setListError("");
+        if (pageScrollPending.current) {
+          requestsHeading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+          pageScrollPending.current = false;
+        }
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (!controller.signal.aborted) setListError(e.message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [page, refresh]);
+  }, [requestedPage, refresh]);
+  const changePage = (next: number) => {
+    if (loading || next < 1 || next > Math.ceil(total / 10)) return;
+    pageScrollPending.current = true;
+    setRequestError(""); setSelected(null); setRequestedPage(next); setRefresh(n => n + 1);
+  };
+  const findRequest = async (reference: string) => {
+    if (tracking) return;
+    setTracking(true); setRequestError("");
+    try {
+      const result = await api<Request>(`track/${encodeURIComponent(reference.trim().toUpperCase())}`);
+      setSelected(result); setCopiedRef(false); setListError("");
+    } catch (e) { setRequestError((e as Error).message); }
+    finally { setTracking(false); }
+  };
   const ask = async (question: string, feedback = false) => {
     if (busy || question.trim().length < (feedback ? 5 : 2)) return;
     setBusy(true);
@@ -139,7 +176,7 @@ export default function MemberView({
           .map((t) => t.question)
           .join("\n")
           .slice(-4500);
-        const result = await api<{ answer: Answer; analysis: Analysis }>(
+        const result = await api<{ answer: Answer; analysis: Analysis; questionId: string }>(
           "assistant",
           send({ text: question, context }),
         );
@@ -218,16 +255,23 @@ export default function MemberView({
   };
   const rate = async (record: Request, score: number) => {
     setBusy(true);
-    setError("");
+    setRequestError("");
     try {
       await api("surveys", send({ feedbackId: record.id, score }));
       setSelected({ ...record, rating: score });
       setRefresh((n) => n + 1);
     } catch (e) {
-      setError((e as Error).message);
+      setRequestError((e as Error).message);
     } finally {
       setBusy(false);
     }
+  };
+  const rateAnswer = async (turn: Turn, helpful: boolean) => {
+    if (!turn.questionId) return;
+    try {
+      await api(`journey/questions/${turn.questionId}/rating`, send({ helpful }));
+      setTurns(previous => previous.map(t => t.id === turn.id ? { ...t, helpful } : t));
+    } catch (e) { setError((e as Error).message); }
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -275,7 +319,7 @@ export default function MemberView({
                 ),
               );
             } catch (e) {
-              setError((e as Error).message);
+              setRequestError((e as Error).message);
             }
           }}
         >
@@ -297,6 +341,7 @@ export default function MemberView({
               نسخة تجريبية
             </span>
           )}
+          <a className="cxa-text-button" href="/admin">دخول فريق العضوية</a>
           <button
             className="cxa-icon-button"
             onClick={onLogout}
@@ -324,13 +369,15 @@ export default function MemberView({
               className={view === "requests" ? "active" : ""}
               onClick={() => {
                 setView("requests");
+                setSelected(null);
                 setRefresh((n) => n + 1);
-                setError("");
+                setRequestError("");
               }}
             >
               <Icon name="journey" />
               طلباتي <span>{total}</span>
             </button>
+            <button className={view === "membership" ? "active" : ""} onClick={() => setView("membership")}><Icon name="book" />رحلة العضوية</button>
             <button
               className={view === "submission" ? "active" : ""}
               onClick={() => setView("submission")}
@@ -357,7 +404,7 @@ export default function MemberView({
         <main
           className={`member-workspace ${turns.length ? "has-conversation" : ""}`}
         >
-          {view === "submission" ? (
+          {view === "membership" ? <MembershipJourney demo={session.demo} onBack={() => { setView("conversation"); window.scrollTo({ top: 0, behavior: "instant" }); }} /> : view === "submission" ? (
             <SubmissionForm
               demo={session.demo}
               onCancel={() => setView("conversation")}
@@ -404,9 +451,9 @@ export default function MemberView({
                         <br />
                         نساعدك توصل للإجابة والخطوة اللي بعدها.
                       </p>
-                      <button
+                      {voiceEnabled && <button
                         className="member-voice-entry"
-                        disabled={busy}
+                        disabled={busy || !voiceEnabled}
                         onClick={() => setVoiceOpen(true)}
                       >
                         <Icon name="mic" size={22} />
@@ -416,19 +463,20 @@ export default function MemberView({
                           ▂ ▅ ▃ ▆ ▂
                         </span>
                       </button>
+                      }
                       <div className="member-task-grid">
-                        <button onClick={showMembership} disabled={busy}>
+                        <button onClick={() => setView("membership")} disabled={busy}>
                           <Icon name="book" />
-                          <strong>متابعة عضويتي</strong>
+                          <strong>قدّم وتابع عضويتك</strong>
                           <span>اعرف وين وصل طلبك</span>
                           <Icon name="arrow" size={16} />
                         </button>
                         <button
-                          onClick={() => ask("ما الفرق بين أنواع العضويات؟")}
+                          onClick={() => setView("membership")}
                           disabled={busy}
                         >
                           <Icon name="journey" />
-                          <strong>مقارنة العضويات</strong>
+                          <strong>اختر عضويتك</strong>
                           <span>افهم الخيارات المتاحة</span>
                           <Icon name="arrow" size={16} />
                         </button>
@@ -512,20 +560,13 @@ export default function MemberView({
                               requestCard(turn.request)
                             ) : (
                               <div className="member-answer-actions">
+                                {turn.answer?.citations.length ? <button onClick={() => setView("membership")}>اختر عضويتك أو قدّم الآن</button> : null}
                                 {turn.answer && (
                                   <>
                                     <span>هل أجاب هذا عن سؤالك؟</span>
                                     <button
                                       aria-pressed={turn.helpful === true}
-                                      onClick={() =>
-                                        setTurns((previous) =>
-                                          previous.map((t) =>
-                                            t.id === turn.id
-                                              ? { ...t, helpful: true }
-                                              : t,
-                                          ),
-                                        )
-                                      }
+                                      onClick={() => void rateAnswer(turn, true)}
                                     >
                                       {turn.helpful === true
                                         ? "شكرًا، سعدنا بمساعدتك"
@@ -534,13 +575,7 @@ export default function MemberView({
                                     <button
                                       aria-pressed={turn.helpful === false}
                                       onClick={() => {
-                                        setTurns((previous) =>
-                                          previous.map((t) =>
-                                            t.id === turn.id
-                                              ? { ...t, helpful: false }
-                                              : t,
-                                          ),
-                                        );
+                                        void rateAnswer(turn, false);
                                       }}
                                     >
                                       أحتاج مساعدة
@@ -624,8 +659,8 @@ export default function MemberView({
                         className="member-composer-mic"
                         type="button"
                         aria-label="بدء محادثة صوتية"
-                        title="تحدّث مع وشقالوا"
-                        disabled={busy}
+                        title={voiceEnabled ? "تحدّث مع وشقالوا" : "المحادثة الصوتية تحتاج إعداد خدمة الصوت"}
+                        disabled={busy || !voiceEnabled}
                         onClick={() => setVoiceOpen(true)}
                       >
                         <Icon name="mic" size={23} />
@@ -656,7 +691,7 @@ export default function MemberView({
             </>
           ) : (
             <section className="member-requests">
-              <div className="member-page-heading">
+              <div className="member-page-heading" ref={requestsHeading}>
                 <p className="member-overline">كل المستجدات في مكان واحد</p>
                 <h1>طلباتك، خطوة بخطوة.</h1>
                 <p>اختر طلبًا للاطلاع على آخر تحديث ومسار المتابعة.</p>
@@ -664,6 +699,8 @@ export default function MemberView({
                   className="cxa-text-button"
                   disabled={loading}
                   onClick={async () => {
+                    setRequestError("");
+                    setRequestedPage(page);
                     setRefresh((n) => n + 1);
                     if (selected) {
                       try {
@@ -673,7 +710,7 @@ export default function MemberView({
                           ),
                         );
                       } catch (e) {
-                        setError((e as Error).message);
+                        setRequestError((e as Error).message);
                       }
                     }
                   }}
@@ -685,17 +722,7 @@ export default function MemberView({
                 className="restore-member-tracking"
                 onSubmit={async (event) => {
                   event.preventDefault();
-                  setError("");
-                  try {
-                    setSelected(
-                      await api<Request>(
-                        `track/${encodeURIComponent(lookup.trim())}`,
-                      ),
-                    );
-                    setCopiedRef(false);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
+                  await findRequest(lookup);
                 }}
               >
                 <label htmlFor="member-reference">البحث برقم الطلب</label>
@@ -709,21 +736,25 @@ export default function MemberView({
                     maxLength={120}
                     required
                   />
-                  <button className="cxa-button quiet">
-                    عرض الطلب <Icon name="arrow" size={16} />
+                  <button className="cxa-button quiet restore-lookup-button" disabled={tracking} aria-busy={tracking}>
+                    {tracking ? "جارٍ البحث…" : "عرض الطلب"}
                   </button>
                 </div>
               </form>
-              {error && <Notice error>{error}</Notice>}
+              <div className="member-request-status">
+                {(requestError || (!selected && listError)) && <Notice error>{requestError || listError}</Notice>}
+                {loading && !selected && !requestError && <p role="status">جارٍ تحميل طلباتك…</p>}
+                {listError && !selected && <button className="cxa-text-button" disabled={loading} onClick={() => setRefresh(n => n + 1)}>إعادة تحميل الطلبات</button>}
+              </div>
               {selected ? (
                 <>
                   <button
                     className="cxa-text-button"
-                    onClick={() => setSelected(null)}
+                    onClick={() => { setSelected(null); setRequestError(""); }}
                   >
                     العودة إلى طلباتي
                   </button>
-                  <article className="member-request-detail">
+                  <article className="member-request-detail" ref={requestDetails}>
                     <div className="cxa-row spread">
                       <span className="cxa-badge">
                         {statusLabel(selected.status)}
@@ -737,7 +768,7 @@ export default function MemberView({
                             );
                             setCopiedRef(true);
                           } catch {
-                            setError(
+                            setRequestError(
                               "تعذر النسخ. يمكنك تحديد رقم الطلب ونسخه يدويًا.",
                             );
                           }
@@ -856,14 +887,13 @@ export default function MemberView({
                 </>
               ) : (
                 <>
-                  {loading ? (
-                    <p role="status">جارٍ تحميل طلباتك…</p>
-                  ) : records.length ? (
-                    <div className="member-request-list">
+                  {records.length ? (
+                    <div className="member-request-list" aria-busy={loading}>
                       {records.map((record) => (
                         <button
                           key={record.id}
-                          onClick={() => setSelected(record)}
+                          disabled={loading || tracking}
+                          onClick={() => { setSelected(record); setRequestError(""); }}
                         >
                           <span className="member-request-list-icon">
                             <Icon name="message" />
@@ -887,7 +917,7 @@ export default function MemberView({
                         </button>
                       ))}
                     </div>
-                  ) : (
+                  ) : loading || listError ? null : (
                     <div className="member-empty">
                       <Icon name="journey" size={36} />
                       <h2>ما عندك طلبات متابعة حتى الآن</h2>
@@ -909,14 +939,14 @@ export default function MemberView({
                     <div className="cxa-pagination">
                       <button
                         disabled={page === 1 || loading}
-                        onClick={() => setPage((p) => p - 1)}
+                        onClick={() => changePage(page - 1)}
                       >
                         السابق
                       </button>
-                      <span>صفحة {page}</span>
+                      <span aria-live="polite">{loading ? "جارٍ تحميل الصفحة…" : `صفحة ${page} من ${Math.max(1, Math.ceil(total / 10))}`}</span>
                       <button
                         disabled={page * 10 >= total || loading}
-                        onClick={() => setPage((p) => p + 1)}
+                        onClick={() => changePage(page + 1)}
                       >
                         التالي
                       </button>

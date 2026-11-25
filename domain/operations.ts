@@ -73,6 +73,9 @@ export function taskForFeedback(record: Feedback): WorkTask {
   };
 }
 export function restoreOperationalState(state: State, backfill = false) {
+  state.applications ??= [];
+  state.questions ??= [];
+  state.formStarts ??= [];
   if (!Array.isArray(state.tasks))
     state.tasks = state.feedback.map(taskForFeedback);
   else if (backfill) {

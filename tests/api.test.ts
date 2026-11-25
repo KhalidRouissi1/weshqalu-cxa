@@ -250,6 +250,26 @@ test("filtering, paging, report export, and invalid filters have consistent cont
       400,
     );
 });
+test("member pagination visits every distinct request and tracking returns the requested card", async () => {
+  const first = await request("feedback?page=1", "GET", undefined, memberCookie);
+  assert.equal(first.status, 200);
+  const ids = new Set<string>();
+  for (let page = 1; page <= Math.ceil(first.data.total / 10); page++) {
+    const result = await request(`feedback?page=${page}`, "GET", undefined, memberCookie);
+    assert.equal(result.status, 200);
+    assert.equal(result.data.page, page);
+    assert.ok(result.data.items.length > 0 && result.data.items.length <= 10);
+    for (const item of result.data.items) {
+      assert.equal(ids.has(item.id), false);
+      ids.add(item.id);
+    }
+  }
+  assert.equal(ids.size, first.data.total);
+  const tracked = await request("track/CXA-DEMO-022", "GET", undefined, memberCookie);
+  assert.equal(tracked.status, 200);
+  assert.equal(tracked.data.reference, "CXA-DEMO-022");
+  assert.ok(ids.has(tracked.data.id));
+});
 test("knowledge approval separates demo and live and rejects unsafe source URLs", async () => {
   const source: Partial<Knowledge> = {
     title: "مصدر فعلي للاختبار",
