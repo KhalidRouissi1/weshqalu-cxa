@@ -11,7 +11,7 @@ const globalStore = globalThis as unknown as {
   cxaPool?: Pool;
 };
 const tables = [
-  "applications", "questions", "formStarts",
+  "agentActions", "applications", "questions", "formStarts",
   "members",
   "feedback",
   "knowledge",
@@ -26,6 +26,7 @@ const tableName = (name: string) =>
 export const demoEnabled = () => process.env.CXA_DEMO_MODE !== "false";
 const emptyState = (): State => ({
   version: 1,
+  agentActions: [],
   applications: [], questions: [], formStarts: [],
   members: [],
   feedback: [],
@@ -56,7 +57,8 @@ async function localTransaction<T>(
     fresh = true;
   }
   if (state.version !== 1) throw new Error("Unsupported CXA data version");
-  const migrated = !Array.isArray(state.tasks);
+  const migrated = !Array.isArray(state.tasks) || !Array.isArray(state.agentActions);
+  state.agentActions ??= [];
   restoreOperationalState(state);
   const result = await change(state);
   if (persist || fresh || migrated) {

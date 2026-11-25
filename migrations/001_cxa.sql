@@ -3,6 +3,7 @@
 -- Typed entity payloads live in JSONB; this keeps local-file and PostgreSQL semantics identical.
 BEGIN;
 SELECT pg_advisory_xact_lock(88742026);
+CREATE TABLE IF NOT EXISTS cxa_agent_actions (id TEXT PRIMARY KEY, payload JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS cxa_members (id TEXT PRIMARY KEY, payload JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS cxa_feedback (id TEXT PRIMARY KEY, payload JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS cxa_knowledge (id TEXT PRIMARY KEY, payload JSONB NOT NULL);

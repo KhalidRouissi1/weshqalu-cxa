@@ -1,3 +1,6 @@
+import { handleAgentActions } from "../../../../services/cxa/agent-actions";
+import { parseAgentHistory, runMemberAgent } from "../../../../services/cxa/member-agent";
+import { analyzeRules } from "../../../../domain/analysis";
 import { handleJourney } from "../../../../services/cxa/journey";
 import { questionGroup } from "../../../../domain/membership";
 import { generatePDF } from "../../../../services/cxa/pdf";
@@ -310,6 +313,7 @@ async function handle(
     }
     if (path[0] === "journey") return await handleJourney(request, path.slice(1), session);
     if (!session) fail(401, "سجّل الدخول للمتابعة.");
+    if (path[0] === "agent" && path[1] === "actions") return handleAgentActions(request, path.slice(2), session!);
     if (path[0] === "voice")
       return handleVoice(request, path.slice(1), session!);
     if (
@@ -370,15 +374,16 @@ async function handle(
         ) &&
         text.length < 100;
       const question = contextual ? `${context}\n${text}` : text;
-      const analysis = await analyzeFeedback(question);
+      const analysis = analyzeRules(question);
       const state = await readState();
-      const answer = answerFromKnowledge(question, analysis, state.knowledge, session!.demo);
+      const base = answerFromKnowledge(question, analysis, state.knowledge, session!.demo);
+      const { answer, agent } = await runMemberAgent(text, session!, base, parseAgentHistory(body.history));
       const questionId = randomUUID();
       await transaction(current => { current.questions.push({
         id: questionId, memberId: session!.memberId!, demo: session!.demo, text,
         group: questionGroup(text, analysis.topics[0]), answer, helpful: null, createdAt: new Date().toISOString(),
       }); });
-      return json({ answer, analysis, questionId });
+      return json({ answer, analysis, questionId, agent });
     }
     if (method === "GET" && route === "feedback") {
       const state = await readState();
@@ -978,7 +983,7 @@ async function handle(
         await transaction((state) => {
           const seed = seedState();
           for (const key of [
-            "applications", "questions", "formStarts",
+            "agentActions", "applications", "questions", "formStarts",
             "members",
             "feedback",
             "knowledge",
