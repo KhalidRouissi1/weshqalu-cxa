@@ -2,6 +2,8 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { DashboardReport } from "../../domain/report";
 import type { Feedback, Filters, Knowledge } from "../../domain/types";
 export type AdminTab =
+  | "applications"
+  | "improvement"
   | "tasks"
   | "analytics"
   | "overview"

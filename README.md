@@ -5,14 +5,27 @@ An independent Arabic RTL prototype for understanding and improving association 
 ## Run locally
 
 ```sh
-cd /home/khaled/projects/mar/weshqalu-cxa
-npm install
+npm ci
+npm run setup
 npm run dev
 ```
 
 Open http://localhost:3011 for the member experience, or http://localhost:3011/admin for administration.
 
 The prepared local `.env.local` contains demo-only admin password **`cxa-demo-2026`** and a generated session signing secret. On a fresh checkout, copy `.env.example` to `.env.local` and set your own password and signing secret. Never use the demo password in a shared deployment. The copied Tabuk credentials were archived in ignored `legacy/.env.tabuk.local`; active CXA code does not read them.
+
+From the containing workspace folder, `npm run setup` installs dependencies and configures the local demo; `npm run dev` starts this app. Both development and production use port **3011**. Setup preserves any existing `.env.local`.
+
+## Membership journey from the PDF
+
+- The member sidebar has **رحلة العضوية**: three questions, a membership comparison, and new/renewal application forms. The PDF's 100 / 500 / 5,000 SAR fees are explicitly synthetic, not official association prices.
+- Forms validate name, email, membership number for renewals, and a PDF/PNG/JPEG document up to 2 MiB. File signatures are checked on the server. Documents and applications persist in the configured store.
+- Tracking requires **both** the `MEM-…` reference and registered email. It returns the current status, written next step, and history without attachment bytes. The demo renewal number is `DEMO-2026`; activated demo applications also receive a usable renewal number.
+- Admin **طلبات العضوية** reviews documents and advances received → reviewing → missing documents / approved / rejected. Missing documents can be resubmitted from tracking. Staff can simulate activation after approval, issuing a membership number valid for one year. No money is collected.
+- Admin **الأسئلة والفجوات** groups actual assistant questions, source coverage, persistent helpfulness ratings, unknown questions, unclear answers, and form completion. These counters start empty and are separate from the 30 synthetic support observations.
+- Unknown refund/certificate policies hand off unless a reviewed source covers them. Newly approved content affects future answers; logged answers are preserved.
+
+These application forms are intentionally **demo-only** until official membership content and integration are supplied. Voice controls are enabled when Hamsa credentials are configured. See [local verification](docs/LOCAL_VERIFICATION.md).
 
 ## Preserved workflows
 
@@ -30,11 +43,11 @@ Written submissions with contact/location, voice, reference tracking, automatic 
 
 ## Demo and AI boundaries
 
-Thirty synthetic observations and fifteen explicit ratings are created on first use. These are test data, not association outcomes. The demo member account is shared between visitors; use fictional information only. Demo knowledge is approved **for this prototype only**, labelled as synthetic, and contains no invented official membership prices, categories, or activation deadlines. Add association-approved real sources in the knowledge editor before live use.
+Thirty synthetic observations and fifteen explicit ratings are created on first use. These are test data, not association outcomes. The demo member account is shared between visitors; use fictional information only. Demo knowledge is approved **for this prototype only**, labelled as synthetic, and includes the PDF’s explicitly experimental membership categories and fees, with no official pricing or activation deadline claims. Add association-approved real sources in the knowledge editor before live use.
 
 Without `CXA_OPENAI_API_KEY`, classification uses deterministic rules (method remains available in administrative details) and recommendations use topic guidance. With the key, structured AI classifies observations and can draft evidence-based recommendations on request. Provider failures fall back transparently. Member answers retrieve approved knowledge verbatim and cite it; account status is fetched separately and never inferred by the model. A source change affects future answers, while previously recorded answer text remains unchanged.
 
-Conversation history uses session storage within the current browser tab; requests and staff updates persist on the server. Answer-helpfulness choices are local and do not contribute to CSAT. The member UI asks for service satisfaction after resolution.
+Conversation history uses session storage within the current browser tab; requests and staff updates persist on the server. Answer-helpfulness choices are persisted for the separate clarity metric and do not contribute to CSAT. The member UI asks for service satisfaction after resolution.
 
 CSAT = ratings of 4 or 5 / all explicit ratings × 100. Sentiment is a separate indicator. One observation can contribute to several topics but is counted once in the total. Impact compares topic share among submitted observations in equal 14-day windows; it is not a per-member rate or proof of causation. Incomplete windows are labelled.
 
@@ -73,3 +86,5 @@ Tests use isolated temporary files, fake identities, and mocked provider failure
 See [UX redesign and verification](docs/UX_REDESIGN.md), [integration contract](docs/REPLIT_INTEGRATION.md), [demo walkthrough](docs/DEMO.md), [test evidence](docs/TEST_RESULTS.md), and [migration notes](MIGRATION.md).
 
 Real Replit connectivity, official knowledge approval, genuine association data, and a verified PostgreSQL deployment require those external systems. Billing, organization benchmarking, and scheduled delivery of reports are future work. Live voice is active through the new authenticated CXA integration; the original Tabuk voice service remains available as a reference.
+
+For a local demo that stays running after the starting terminal closes, run `npm run build` and then `npm run start:local`. This starts a detached local process; its PID and logs are in ignored `.data/server.pid` and `.data/server.log`. Running `start:local` again reuses a healthy existing app.

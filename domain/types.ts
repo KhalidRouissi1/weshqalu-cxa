@@ -1,3 +1,4 @@
+import type { MembershipApplication, QuestionLog, FormStart } from "./membership";
 export const topics = {
   membership_clarity: "وضوح معلومات العضوية",
   activation: "تفعيل العضوية ومتابعة الطلب",
@@ -179,6 +180,9 @@ export type IntegrationEvent = {
 };
 export type State = {
   version: 1;
+  applications: MembershipApplication[];
+  questions: QuestionLog[];
+  formStarts: FormStart[];
   members: Member[];
   feedback: Feedback[];
   knowledge: Knowledge[];

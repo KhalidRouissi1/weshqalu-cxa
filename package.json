@@ -3,15 +3,17 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --port 3011",
     "build": "next build",
-    "start": "next start",
+    "start": "next start --port 3011",
     "lint": "eslint app components/cxa domain lib/cxa services/cxa tests --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
-    "test:api": "tsx --test tests/api.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:api": "node --import tsx --test tests/api.test.ts tests/journey.test.ts",
     "seed:demo": "tsx scripts/seed-cxa.ts",
-    "seed": "tsx scripts/seed-cxa.ts"
+    "seed": "tsx scripts/seed-cxa.ts",
+    "setup": "node scripts/setup-local.mjs",
+    "start:local": "node scripts/start-local.mjs"
   },
   "dependencies": {
     "@hamsa-ai/voice-agents-sdk": "^0.5.2",

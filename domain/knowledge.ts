@@ -8,6 +8,14 @@ export function answerFromKnowledge(
   demo: boolean,
 ): Answer {
   const normalized = normalize(text);
+  if (/قائم[هة] الاعضاء|بيانات.*عضو.*اخر/.test(normalized))
+    return { text: "لا يمكن عرض بيانات الآخرين. يمكنك متابعة طلبك أنت فقط برقم الطلب والبريد المسجّل.", citations: [], method: "handoff", handoff: true };
+  const policy = /استرد|استرج|refund/.test(normalized) ? /استرد|استرج|refund/ : /شهاده|شهادة/.test(normalized) ? /شهاده|شهادة|certificate/ : null;
+  if (policy) {
+    const sources = knowledge.filter(k => k.approved && k.demo === demo && policy.test(normalize(k.content)));
+    return sources.length ? { text: sources.map(k => k.content).join("\n\n"), citations: sources.map(k => ({ id: k.id, title: k.title, url: k.url, demo: k.demo })), method: "knowledge", handoff: false }
+      : { text: "لا تتوفر معلومة معتمدة تجيب عن هذا السؤال. أحيلك إلى فريق العضوية لتأكيد السياسة؛ يمكنك طلب متابعة من الفريق.", citations: [], method: "handoff", handoff: true };
+  }
   // Account-specific answers require the separate, authenticated membership adapter.
   if (
     /حاله عضويتي|حالة عضويتي|متي.*تفعيل|متي.*تتفعل|وين وصل طلبي|تم تفعيل|هل.*عضويتي.*مفعل|my membership status|when.*activat/.test(

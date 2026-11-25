@@ -10,7 +10,7 @@ export function normalize(text: string) {
 }
 const patterns: Record<Topic, RegExp> = {
   membership_clarity:
-    /انواع|نوع العضوي|الفرق|فئات|رسوم|سعر|membership types|difference|fees/,
+    /انواع|نوع العضوي|الفرق|فئات|رسوم|سعر|متطلبات|شروط|عضويه الطالب|عضوية الطالب|المؤسسيه|المؤسسية|المهنيه|المهنية|membership types|difference|fees/,
   activation:
     /تفعيل|تتفعل|يفعل|تفعيلها|حاله الطلب|حالة الطلب|طلب العضوي|activation|activate|pending/,
   renewal: /تجديد|انتهت|انتهاء|renew|expir/,
