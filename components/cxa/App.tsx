@@ -67,7 +67,7 @@ export default function CXAApp({
         {session.role === "admin" ? (
           <AdminView onLogout={logout} />
         ) : (
-          <MemberView session={session} onLogout={logout} voiceEnabled={bootstrap.voiceEnabled} />
+          <MemberView session={session} onLogout={logout} voiceEnabled={bootstrap.voiceEnabled} agentMode={bootstrap.agentMode} />
         )}
       </>
     );

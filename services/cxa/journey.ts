@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { Session } from "../../domain/types";
+import { State, Session } from "../../domain/types";
 import { applicationStatuses, applicationSummary, applicationTransitions, improvementReport, membershipPlans, MembershipApplication, Plan, ApplicationStatus } from "../../domain/membership";
 import { demoEnabled, readState, transaction } from "../../lib/cxa/store";
 import { rateLimit, safeEqual } from "../../lib/cxa/auth";
 
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } });
-class JourneyError extends Error { constructor(public status: number, message: string, public field?: string) { super(message); } }
+export class JourneyError extends Error { constructor(public status: number, message: string, public field?: string) { super(message); } }
 function fail(status: number, message: string, field?: string): never { throw new JourneyError(status, message, field); }
 function text(value: unknown, field: string, min = 1, max = 120): string {
   if (typeof value !== "string" || value.trim().length < min || value.trim().length > max) fail(400, "أكمل هذا الحقل بقيمة صحيحة.", field);
   return (value as string).trim();
 }
-async function body(request: NextRequest) {
-  const raw = await limitedBytes(request, 16000);
+export async function body(request: NextRequest) {
+  const raw = await limitedBytes(request, 40000);
   try { const data = JSON.parse(raw.toString()); if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(); return data; }
   catch { return fail(400, "صيغة الطلب غير صحيحة."); }
 }
@@ -29,12 +29,12 @@ async function limitedBytes(request: NextRequest, limit: number) {
   }
   return Buffer.concat(chunks);
 }
-async function form(request: NextRequest) {
+export async function form(request: NextRequest) {
   const bytes = await limitedBytes(request, 3 * 1024 * 1024);
   try { return await new Response(bytes, { headers: { "Content-Type": request.headers.get("content-type") || "" } }).formData(); }
   catch { return fail(400, "تعذر قراءة نموذج الطلب."); }
 }
-async function documentFrom(fields: FormData): Promise<MembershipApplication["document"]> {
+export async function documentFrom(fields: FormData): Promise<MembershipApplication["document"]> {
   const file = fields.get("document");
   if (!file || typeof file === "string" || !file.size) fail(400, "أرفق المستند المطلوب.", "document");
   const upload = file as File;
@@ -55,6 +55,33 @@ function findApplication(rows: MembershipApplication[], reference: string, email
   const record = rows.find(a => a.reference === reference.toUpperCase() && safeEqual(a.email, email));
   if (!record) fail(404, "لم نعثر على طلب يطابق الرقم والبريد المسجّل.");
   return record!;
+}
+export function applicationFields(data: Record<string, unknown>) {
+  const fullName = text(data.fullName, "fullName", 2);
+  const email = emailFrom(data.email);
+  const plan = data.plan;
+  if (typeof plan !== "string" || !Object.hasOwn(membershipPlans, plan)) fail(400, "اختر نوع العضوية.", "plan");
+  const kind = data.kind;
+  if (kind !== "new" && kind !== "renewal") fail(400, "اختر تقديمًا جديدًا أو تجديدًا.", "kind");
+  const membershipNumber = kind === "renewal" ? text(data.membershipNumber, "membershipNumber") : null;
+  return { fullName, email, plan: plan as Plan, kind: kind as "new" | "renewal", membershipNumber };
+}
+export function insertApplication(state: State, session: Session, data: ReturnType<typeof applicationFields>, document: MembershipApplication["document"], formId: string) {
+  if (session.role !== "member" || !session.demo || !demoEnabled()) fail(403, "التقديم التجريبي فقط متاح حتى ربط نظام الجمعية.");
+  const start = state.formStarts.find(f => f.id === formId && f.memberId === session.memberId && f.demo === session.demo);
+  if (!start || start.submitted) fail(409, "ابدأ نموذجًا جديدًا قبل إرسال الطلب.");
+  if (data.kind === "renewal" && data.membershipNumber !== "DEMO-2026" && !state.applications.some(a => a.issuedMembershipNumber === data.membershipNumber && a.email === data.email && a.demo === session.demo && a.status === "active"))
+    fail(400, "رقم العضوية غير موجود لهذا البريد. للتجربة استخدم DEMO-2026.", "membershipNumber");
+  const now = new Date().toISOString();
+  const item: MembershipApplication = {
+    ...data, memberId: session.memberId!, document,
+    id: randomUUID(), reference: `MEM-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
+    demo: true, status: "received", note: "استُلم طلبك. سيراجع فريق العضوية البيانات والمستند.",
+    createdAt: now, updatedAt: now, activatedAt: null, expiresAt: null, issuedMembershipNumber: null,
+    history: [{ status: "received", note: "استلام الطلب التجريبي والمستند.", at: now }],
+  };
+  state.applications.push(item); start!.submitted = true;
+  return applicationSummary(item);
 }
 export async function handleJourney(request: NextRequest, path: string[], session: Session | null) {
   try {
@@ -95,27 +122,10 @@ export async function handleJourney(request: NextRequest, path: string[], sessio
       if (!session!.demo || !demoEnabled()) fail(403, "التقديم التجريبي فقط متاح حتى اعتماد محتوى الجمعية وربط نظامها.");
       if (!rateLimit(`applications:${session!.memberId}`, 30)) fail(429, "طلبات كثيرة. حاول لاحقًا.");
       const fields = await form(request);
-      const fullName = text(fields.get("fullName"), "fullName", 2); const email = emailFrom(fields.get("email"));
-      const plan = fields.get("plan"); if (typeof plan !== "string" || !Object.hasOwn(membershipPlans, plan)) fail(400, "اختر نوع العضوية.", "plan");
-      const kind = fields.get("kind"); if (kind !== "new" && kind !== "renewal") fail(400, "اختر تقديمًا جديدًا أو تجديدًا.", "kind");
-      const membershipNumber = kind === "renewal" ? text(fields.get("membershipNumber"), "membershipNumber") : null;
+      const data = applicationFields(Object.fromEntries(fields));
       const document = await documentFrom(fields);
       const formId = text(fields.get("formId"), "formId");
-      const record = await transaction(state => {
-        const start = state.formStarts.find(f => f.id === formId && f.memberId === session!.memberId);
-        if (!start || start.submitted) fail(409, "ابدأ نموذجًا جديدًا قبل إرسال الطلب.");
-        if (kind === "renewal" && membershipNumber !== "DEMO-2026" && !state.applications.some(a => a.issuedMembershipNumber === membershipNumber && a.email === email && a.status === "active"))
-          fail(400, "رقم العضوية غير موجود لهذا البريد. للتجربة استخدم DEMO-2026.", "membershipNumber");
-        const now = new Date().toISOString();
-        const item: MembershipApplication = {
-          id: randomUUID(), reference: `MEM-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
-          fullName, email, plan: plan as Plan, kind: kind as "new" | "renewal", membershipNumber, document,
-          demo: true, status: "received", note: "استُلم طلبك. سيراجع فريق العضوية البيانات والمستند.",
-          createdAt: now, updatedAt: now, activatedAt: null, expiresAt: null, issuedMembershipNumber: null,
-          history: [{ status: "received", note: "استلام الطلب التجريبي والمستند.", at: now }],
-        };
-        state.applications.push(item); start!.submitted = true; return applicationSummary(item);
-      });
+      const record = await transaction(state => insertApplication(state, session!, data, document, formId));
       return json(record, 201);
     }
     if (method === "POST" && path[0] === "questions" && path[2] === "rating" && path.length === 3) {

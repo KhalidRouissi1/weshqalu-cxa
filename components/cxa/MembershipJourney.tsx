@@ -5,8 +5,8 @@ import { api, send } from "../../services/cxa/client";
 import { Notice, date } from "./Shared";
 
 type Step = "choose" | "apply" | "track";
-export default function MembershipJourney({ initialStep = "choose", demo, onBack }: { initialStep?: Step; demo: boolean; onBack: () => void }) {
-  const [step, setStep] = useState<Step>(initialStep);
+export default function MembershipJourney({ initialStep = "choose", initialRecord, demo, onBack }: { initialStep?: Step; initialRecord?: ApplicationSummary; demo: boolean; onBack: () => void }) {
+  const [step, setStep] = useState<Step>(initialRecord ? "track" : initialStep);
   const [answers, setAnswers] = useState({ organization: "", student: "", goal: "" });
   const [plan, setPlan] = useState<Plan>("professional");
   const [kind, setKind] = useState("new");
@@ -17,9 +17,9 @@ export default function MembershipJourney({ initialStep = "choose", demo, onBack
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState("");
   const [checkedAt, setCheckedAt] = useState("");
-  const [record, setRecord] = useState<ApplicationSummary | null>(null);
-  const [reference, setReference] = useState("");
-  const [email, setEmail] = useState("");
+  const [record, setRecord] = useState<ApplicationSummary | null>(initialRecord || null);
+  const [reference, setReference] = useState(initialRecord?.reference || "");
+  const [email, setEmail] = useState(initialRecord?.email || "");
   const [copiedReference, setCopiedReference] = useState("");
   const [copyError, setCopyError] = useState("");
   const startRequest = useRef<Promise<{ id: string }> | null>(null);

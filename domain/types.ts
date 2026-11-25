@@ -1,3 +1,4 @@
+import type { AgentAction } from "./agent";
 import type { MembershipApplication, QuestionLog, FormStart } from "./membership";
 export const topics = {
   membership_clarity: "وضوح معلومات العضوية",
@@ -180,6 +181,7 @@ export type IntegrationEvent = {
 };
 export type State = {
   version: 1;
+  agentActions: AgentAction[];
   applications: MembershipApplication[];
   questions: QuestionLog[];
   formStarts: FormStart[];

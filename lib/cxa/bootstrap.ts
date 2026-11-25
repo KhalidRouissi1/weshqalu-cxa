@@ -6,6 +6,7 @@ export type AppBootstrap = {
   session: Session | null;
   demoEnabled: boolean;
   voiceEnabled: boolean;
+  agentMode: "ai" | "guided";
 };
 
 // Only public feature flags and the verified session reach the browser.
@@ -14,6 +15,7 @@ export async function getAppBootstrap(): Promise<AppBootstrap> {
   return {
     session: readSessionCookie(jar.get("cxa_session")?.value),
     demoEnabled: process.env.CXA_DEMO_MODE !== "false",
+    agentMode: process.env.CXA_OPENAI_API_KEY ? "ai" : "guided",
     voiceEnabled: !!(
       process.env.CXA_HAMSA_API_KEY &&
       process.env.CXA_HAMSA_AGENT_ID &&

@@ -14,6 +14,9 @@ import dynamic from "next/dynamic";
 const MemberVoicePanel = dynamic(() => import("./MemberVoicePanel"), { loading: () => <p role="status">جارٍ فتح المحادثة الصوتية…</p> });
 import type { VoiceLine } from "../../services/cxa/voice-transcript";
 const MembershipJourney = dynamic(() => import("./MembershipJourney"), { loading: () => <p role="status">جارٍ فتح رحلة العضوية…</p> });
+import type { AgentAction, AgentResult, AgentRun } from "../../domain/agent";
+import type { ApplicationSummary } from "../../domain/membership";
+const AgentActionCard = dynamic(() => import("./AgentActionCard"), { loading: () => <p role="status">جارٍ فتح مسودة الطلب…</p> });
 import SourceDialog from "./SourceDialog";
 
 type Membership = {
@@ -32,6 +35,8 @@ type Turn = {
   request?: Request;
   helpful?: boolean;
   questionId?: string;
+  agent?: AgentRun;
+  agentResults?: Record<string, AgentResult>;
 };
 const statusLabel = (status: string) =>
   ["resolved", "closed"].includes(status)
@@ -49,11 +54,14 @@ export default function MemberView({
   session,
   onLogout,
   voiceEnabled,
+  agentMode,
 }: {
   session: Session;
   onLogout: () => void;
   voiceEnabled: boolean;
+  agentMode: "ai" | "guided";
 }) {
+  const [journeyRecord, setJourneyRecord] = useState<ApplicationSummary>();
   const [lookup, setLookup] = useState("");
   const [copiedRef, setCopiedRef] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -113,7 +121,7 @@ export default function MemberView({
   useEffect(() => {
     if (view === "conversation" && turns.length)
       end.current?.scrollIntoView({ block: "end", behavior: "instant" });
-  }, [turns, busy, view]);
+  }, [turns.length, busy, view]);
   useEffect(() => {
     if (view !== "requests") return;
     const controller = new AbortController();
@@ -183,18 +191,12 @@ export default function MemberView({
           .map((t) => t.question)
           .join("\n")
           .slice(-4500);
-        const result = await api<{ answer: Answer; analysis: Analysis; questionId: string }>(
+        const history = turns.slice(-3).flatMap(t => [{ role: "user", content: t.question.slice(0, 1000) }, ...(t.answer ? [{ role: "assistant", content: t.answer.text.slice(0, 1000) }] : [])]);
+        const result = await api<{ answer: Answer; analysis: Analysis; questionId: string; agent: AgentRun }>(
           "assistant",
-          send({ text: question, context }),
+          send({ text: question, context, history }),
         );
-        let membership: Membership | undefined;
-        if (result.analysis.topics.includes("activation")) {
-          try {
-            membership = await api<Membership>("membership");
-          } catch {
-            /* The answer keeps a retry action when status is unavailable. */
-          }
-        }
+        const membership: Membership | undefined = result.agent.membership;
         setTurns((previous) =>
           previous.map((t) =>
             t.id === id ? { ...t, ...result, membership } : t,
@@ -226,32 +228,14 @@ export default function MemberView({
     }
   };
   const escalate = async (turn: Turn) => {
-    setBusy(true);
-    setError("");
+    setBusy(true); setError("");
     try {
-      const index = turns.findIndex((t) => t.id === turn.id);
-      const transcript = turns
-        .slice(0, index + 1)
-        .slice(-6)
-        .map(
-          (t) =>
-            `العضو: ${t.question}${t.answer ? `\nالمساعد: ${t.answer.text}` : ""}`,
-        )
-        .join("\n\n")
-        .slice(-7800);
-      const request = await api<Request>(
-        "feedback",
-        send({ text: turn.question, context: transcript }),
-      );
-      setTurns((previous) =>
-        previous.map((t) => (t.id === turn.id ? { ...t, request } : t)),
-      );
-      setRefresh((n) => n + 1);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+      const transcript = turns.slice(0, turns.findIndex(t => t.id === turn.id) + 1).slice(-6)
+        .map(t => `العضو: ${t.question}${t.answer ? `\nالمساعد: ${t.answer.text}` : ""}`).join("\n\n").slice(-7800);
+      const action = await api<AgentAction>("agent/actions", send({ type: "support", payload: { text: transcript || turn.question, service: turn.analysis?.topics.some(t => ["membership_clarity", "activation", "renewal"].includes(t)) ? "membership" : "support" } }));
+      setTurns(previous => previous.map(t => t.id === turn.id ? { ...t, agent: { mode: t.agent?.mode || "guided", steps: [...(t.agent?.steps || []), { tool: "prepare_support_request", label: "جهزت مسودة المتابعة للمراجعة" }], actions: [...(t.agent?.actions || []), action] } } : t));
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
   };
   const openSource = async (id: string) => {
     try {
@@ -386,7 +370,7 @@ export default function MemberView({
               <Icon name="journey" />
               طلباتي {requestsLoaded && <span>{total}</span>}
             </button>
-            <button className={view === "membership" ? "active" : ""} aria-current={view === "membership" ? "page" : undefined} onClick={() => setView("membership")}><Icon name="book" />رحلة العضوية</button>
+            <button className={view === "membership" ? "active" : ""} aria-current={view === "membership" ? "page" : undefined} onClick={() => { setJourneyRecord(undefined); setView("membership"); }}><Icon name="book" />رحلة العضوية</button>
             <button
               className={view === "submission" ? "active" : ""}
               aria-current={view === "submission" ? "page" : undefined}
@@ -414,7 +398,7 @@ export default function MemberView({
         <main
           className={`member-workspace ${turns.length ? "has-conversation" : ""}`}
         >
-          {view === "membership" ? <MembershipJourney demo={session.demo} onBack={() => { setView("conversation"); window.scrollTo({ top: 0, behavior: "instant" }); }} /> : view === "submission" ? (
+          {view === "membership" ? <MembershipJourney initialRecord={journeyRecord} demo={session.demo} onBack={() => { setView("conversation"); window.scrollTo({ top: 0, behavior: "instant" }); }} /> : view === "submission" ? (
             <SubmissionForm
               demo={session.demo}
               onCancel={() => setView("conversation")}
@@ -450,7 +434,7 @@ export default function MemberView({
                       <span className="member-welcome-mark">
                         <Icon name="message" size={32} />
                       </span>
-                      <p className="member-overline">وشقالوا، معك خطوة بخطوة</p>
+                      <p className="member-overline">وشقالوا، نساعدك وننجز معك</p>
                       <h1>
                         أهلًا بك،
                         <br />
@@ -459,7 +443,7 @@ export default function MemberView({
                       <p>
                         اسأل عن عضويتك، أو شاركنا مشكلة واجهتك.
                         <br />
-                        نساعدك توصل للإجابة والخطوة اللي بعدها.
+                        نجهّز طلبك هنا، وتراجعه قبل الإرسال.
                       </p>
                       {voiceEnabled && <button
                         className="member-voice-entry"
@@ -475,10 +459,10 @@ export default function MemberView({
                       </button>
                       }
                       <div className="member-task-grid">
-                        <button onClick={() => setView("membership")} disabled={busy}>
+                        <button onClick={() => void ask("جهّز طلب عضوية جديد")} disabled={busy}>
                           <Icon name="book" />
-                          <strong>قدّم وتابع عضويتك</strong>
-                          <span>اعرف وين وصل طلبك</span>
+                          <strong>قدّم طلبك مع المساعد</strong>
+                          <span>نجهّزه معك داخل المحادثة</span>
                           <Icon name="arrow" size={16} />
                         </button>
                         <button
@@ -491,9 +475,8 @@ export default function MemberView({
                           <Icon name="arrow" size={16} />
                         </button>
                         <button
-                          onClick={() => {
-                            setView("submission");
-                          }}
+                          onClick={() => void ask("أريد تجهيز ملاحظة للفريق")}
+                          disabled={busy}
                         >
                           <Icon name="message" />
                           <strong>مشكلة أو اقتراح</strong>
@@ -522,6 +505,7 @@ export default function MemberView({
                       </button>
                     </div>
                   )}
+                  <p className="member-agent-mode">{agentMode === "ai" ? "مساعد ذكي بالإجراءات · لا يُرسل طلبًا قبل تأكيدك" : "مساعد موجّه بالإجراءات · جهّز طلبك وراجعه هنا"}</p>
                   <div
                     className="member-thread"
                     role="log"
@@ -565,12 +549,23 @@ export default function MemberView({
                                 )}
                               </>
                             )}
+                            {turn.agent?.notice && <Notice>{turn.agent.notice}</Notice>}
+                            {!!turn.agent?.steps.length && <details className="agent-steps"><summary>ما أنجزه المساعد · {turn.agent.steps.length}</summary><ul>{turn.agent.steps.map((step,i) => <li key={i}>{step.label}</li>)}</ul></details>}
+                            {turn.agent?.actions.map(action => <AgentActionCard key={action.id} initial={action} initialResult={turn.agentResults?.[action.id]}
+                              onChange={(updated: AgentAction, result?: AgentResult) => {
+                                setTurns(previous => previous.map(t => t.id === turn.id ? { ...t, agent: t.agent ? { ...t.agent, actions: t.agent.actions.map(a => a.id === updated.id ? updated : a) } : undefined, agentResults: result ? { ...t.agentResults, [updated.id]: result } : t.agentResults } : t));
+                                if (result) setRefresh(n => n + 1);
+                              }}
+                              onOpen={result => {
+                                if (result.type === "membership") { setJourneyRecord(result.application); setView("membership"); }
+                                else { setSelected(result.request); setView("requests"); }
+                              }} />)}
                             {turn.membership && statusCard(turn.membership)}
                             {turn.request ? (
                               requestCard(turn.request)
                             ) : (
                               <div className="member-answer-actions">
-                                {turn.answer?.citations.length ? <button onClick={() => setView("membership")}>اختر عضويتك أو قدّم الآن</button> : null}
+                                {turn.answer?.citations.length && !turn.agent?.actions.length ? <button disabled={busy} onClick={() => void ask("جهّز طلب عضوية لي هنا")}>جهّز طلب العضوية هنا</button> : null}
                                 {turn.answer && (
                                   <>
                                     <span>هل أجاب هذا عن سؤالك؟</span>
@@ -600,7 +595,7 @@ export default function MemberView({
                                     disabled={busy}
                                     onClick={() => escalate(turn)}
                                   >
-                                    طلب متابعة من الفريق{" "}
+                                    تجهيز متابعة مع الفريق{" "}
                                     <Icon name="arrow" size={16} />
                                   </button>
                                 )}
@@ -625,7 +620,7 @@ export default function MemberView({
                         جارٍ تجهيز المساعدة…
                       </div>
                     )}
-                    <div ref={end} />
+                    <div ref={end} className="member-thread-end" />
                   </div>
                   <div className="member-composer-dock">
                     {error && <Notice error>{error}</Notice>}

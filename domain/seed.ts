@@ -66,7 +66,7 @@ export const sampleCases: { text: string; service: Service }[] = [
 export function seedState(now = new Date()): State {
   const iso = now.toISOString();
   const state: State = {
-    version: 1,
+    version: 1, agentActions: [],
     applications: [], questions: [], formStarts: [],
     members: [
       {

@@ -17,6 +17,7 @@ export const applicationTransitions: Record<ApplicationStatus, ApplicationStatus
   missing_documents: ["reviewing"], approved: ["active"], rejected: [], active: [],
 };
 export type MembershipApplication = {
+  memberId?: string;
   id: string; reference: string; fullName: string; email: string; plan: Plan;
   kind: "new" | "renewal"; membershipNumber: string | null;
   document: { name: string; type: string; data: string }; demo: boolean;
