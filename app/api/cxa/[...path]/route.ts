@@ -154,6 +154,7 @@ async function handle(
       if (!rateLimit("login", 40))
         fail(429, "محاولات دخول كثيرة. حاول لاحقًا.");
       const response = json({ ok: true });
+      let issuedSession: ReturnType<typeof setSession> | null = null;
       if (body.role === "admin") {
         const password = process.env.CXA_ADMIN_PASSWORD;
         if (!password) fail(503, "يلزم إعداد كلمة مرور الإدارة.");
@@ -162,7 +163,7 @@ async function handle(
           !safeEqual(password!, body.password as string)
         )
           fail(401, "كلمة المرور غير صحيحة.");
-        setSession(response, { role: "admin", demo: demoEnabled() });
+        issuedSession = setSession(response, { role: "admin", demo: demoEnabled() });
       } else if (
         body.role === "member" &&
         body.demo === true &&
@@ -178,7 +179,7 @@ async function handle(
               updatedAt: new Date().toISOString(),
             });
         });
-        setSession(response, {
+        issuedSession = setSession(response, {
           role: "member",
           memberId: "member-demo",
           demo: true,
@@ -221,9 +222,12 @@ async function handle(
               updatedAt: new Date().toISOString(),
             });
         });
-        setSession(response, { role: "member", memberId: id, demo: false });
+        issuedSession = setSession(response, { role: "member", memberId: id, demo: false });
       } else fail(403, "طريقة الدخول غير متاحة.");
-      return response;
+      if (!issuedSession) return fail(500, "تعذر إنشاء جلسة الدخول.");
+      const result = json({ ok: true, session: issuedSession, demoEnabled: demoEnabled() });
+      result.headers.set("Set-Cookie", response.headers.get("Set-Cookie")!);
+      return result;
     }
     if (method === "DELETE" && route === "session") {
       const response = json({ ok: true });

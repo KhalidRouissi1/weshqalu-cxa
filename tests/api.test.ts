@@ -102,6 +102,10 @@ test("demo member session works but cannot read admin resources", async () => {
   });
   memberCookie = result.cookie;
   assert.equal(result.status, 200);
+  assert.equal(result.data.session.role, "member");
+  assert.equal(result.data.session.memberId, "member-demo");
+  assert.equal(result.data.demoEnabled, true);
+  assert.deepEqual(result.data.session, (await request("session", "GET", undefined, memberCookie)).data.session);
   for (const route of ["dashboard", "report", "problems/any/evidence"])
     assert.equal(
       (await request(route, "GET", undefined, memberCookie)).status,

@@ -10,9 +10,10 @@ import {
 import { api, send } from "../../services/cxa/client";
 import { Brand, Icon, Notice, date } from "./Shared";
 import SubmissionForm from "./SubmissionForm";
-import MemberVoicePanel from "./MemberVoicePanel";
+import dynamic from "next/dynamic";
+const MemberVoicePanel = dynamic(() => import("./MemberVoicePanel"), { loading: () => <p role="status">جارٍ فتح المحادثة الصوتية…</p> });
 import type { VoiceLine } from "../../services/cxa/voice-transcript";
-import MembershipJourney from "./MembershipJourney";
+const MembershipJourney = dynamic(() => import("./MembershipJourney"), { loading: () => <p role="status">جارٍ فتح رحلة العضوية…</p> });
 import SourceDialog from "./SourceDialog";
 
 type Membership = {
@@ -47,14 +48,14 @@ const membershipLabel: Record<string, string> = {
 export default function MemberView({
   session,
   onLogout,
+  voiceEnabled,
 }: {
   session: Session;
   onLogout: () => void;
+  voiceEnabled: boolean;
 }) {
   const [lookup, setLookup] = useState("");
   const [copiedRef, setCopiedRef] = useState(false);
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
-  useEffect(() => { api<{ enabled: boolean }>("voice/config").then(r => setVoiceEnabled(r.enabled)).catch(() => {}); }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceLines, setVoiceLines] = useState<VoiceLine[]>([]);
   const [view, setView] = useState<"conversation" | "requests" | "submission" | "membership">(
@@ -71,6 +72,7 @@ export default function MemberView({
   const [tracking, setTracking] = useState(false);
   const [records, setRecords] = useState<Request[]>([]);
   const [total, setTotal] = useState(0);
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
   const [page, setPage] = useState(1);
   const [requestedPage, setRequestedPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -83,6 +85,9 @@ export default function MemberView({
   const requestsHeading = useRef<HTMLDivElement>(null);
   const pageScrollPending = useRef(false);
   const selectedId = selected?.id;
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [view]);
   useEffect(() => {
     if (view === "requests" && selectedId) requestDetails.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [view, selectedId]);
@@ -106,10 +111,11 @@ export default function MemberView({
     }
   }, [turns, hydrated, storageKey]);
   useEffect(() => {
-    if (turns.length)
+    if (view === "conversation" && turns.length)
       end.current?.scrollIntoView({ block: "end", behavior: "instant" });
-  }, [turns, busy]);
+  }, [turns, busy, view]);
   useEffect(() => {
+    if (view !== "requests") return;
     const controller = new AbortController();
     setLoading(true);
     setListError("");
@@ -120,6 +126,7 @@ export default function MemberView({
         if (controller.signal.aborted) return;
         setRecords(r.items);
         setTotal(r.total);
+        setRequestsLoaded(true);
         setPage(r.page);
         setListError("");
         if (pageScrollPending.current) {
@@ -134,7 +141,7 @@ export default function MemberView({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [requestedPage, refresh]);
+  }, [view, requestedPage, refresh]);
   const changePage = (next: number) => {
     if (loading || next < 1 || next > Math.ceil(total / 10)) return;
     pageScrollPending.current = true;
@@ -341,7 +348,7 @@ export default function MemberView({
               نسخة تجريبية
             </span>
           )}
-          <a className="cxa-text-button" href="/admin">دخول فريق العضوية</a>
+          <a className="cxa-text-button member-admin-link" href="/admin" aria-label="دخول فريق العضوية"><span className="member-admin-desktop">دخول فريق العضوية</span><span className="member-admin-mobile">الإدارة</span></a>
           <button
             className="cxa-icon-button"
             onClick={onLogout}
@@ -357,6 +364,7 @@ export default function MemberView({
           <nav aria-label="خدمات العضو">
             <button
               className={view === "conversation" ? "active" : ""}
+              aria-current={view === "conversation" ? "page" : undefined}
               onClick={() => {
                 setView("conversation");
                 setError("");
@@ -367,6 +375,7 @@ export default function MemberView({
             </button>
             <button
               className={view === "requests" ? "active" : ""}
+              aria-current={view === "requests" ? "page" : undefined}
               onClick={() => {
                 setView("requests");
                 setSelected(null);
@@ -375,11 +384,12 @@ export default function MemberView({
               }}
             >
               <Icon name="journey" />
-              طلباتي <span>{total}</span>
+              طلباتي {requestsLoaded && <span>{total}</span>}
             </button>
-            <button className={view === "membership" ? "active" : ""} onClick={() => setView("membership")}><Icon name="book" />رحلة العضوية</button>
+            <button className={view === "membership" ? "active" : ""} aria-current={view === "membership" ? "page" : undefined} onClick={() => setView("membership")}><Icon name="book" />رحلة العضوية</button>
             <button
               className={view === "submission" ? "active" : ""}
+              aria-current={view === "submission" ? "page" : undefined}
               onClick={() => setView("submission")}
             >
               <Icon name="bulb" />
