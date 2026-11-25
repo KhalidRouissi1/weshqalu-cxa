@@ -1,51 +1,50 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Session } from "../../domain/types";
 import { api, send } from "../../services/cxa/client";
 import { Brand, Icon, Notice } from "./Shared";
 import MemberView from "./MemberView";
-import AdminView from "./AdminView";
+import dynamic from "next/dynamic";
+import type { AppBootstrap } from "../../lib/cxa/bootstrap";
+const AdminView = dynamic(() => import("./AdminView"), { loading: () => <div className="cxa-loading">جارٍ فتح مساحة الإدارة…</div> });
+type SessionResult = { session: Session | null; demoEnabled: boolean };
 
 export default function CXAApp({
   adminEntry = false,
+  bootstrap,
 }: {
   adminEntry?: boolean;
+  bootstrap: AppBootstrap;
 }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(false),
-    [demo, setDemo] = useState(false),
+  const [session, setSession] = useState<Session | null>(bootstrap.session);
+  const [demo, setDemo] = useState(bootstrap.demoEnabled),
     admin = adminEntry;
   const [password, setPassword] = useState(""),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  const refresh = useCallback(async () => {
-    const result = await api<{ session: Session | null; demoEnabled: boolean }>(
-      "session",
-    );
-    if (!admin && !result.session && result.demoEnabled) {
-      await api("session", send({ role: "member", demo: true }));
-      const next = await api<{ session: Session | null }>("session");
-      setSession(next.session);
-    } else setSession(result.session);
-    setDemo(result.demoEnabled);
-    setReady(true);
-  }, [admin]);
+    [busy, setBusy] = useState(!admin && !bootstrap.session && demo);
   useEffect(() => {
-    refresh().catch(() => {
-      setError("تعذر تحميل الجلسة. أعد تحميل الصفحة.");
-      setReady(true);
-    });
-  }, [refresh]);
+    if (admin || bootstrap.session || !bootstrap.demoEnabled) return;
+    // A first visit needs one session write; returning visits render immediately.
+    let active = true;
+    api<SessionResult>("session", send({ role: "member", demo: true }))
+      .then(result => {
+        if (active) { setSession(result.session); setDemo(result.demoEnabled); }
+      })
+      .catch(e => { if (active) setError((e as Error).message); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [admin, bootstrap.session, bootstrap.demoEnabled]);
   const login = async (role: "member" | "admin") => {
     setBusy(true);
     setError("");
     try {
-      await api(
+      const result = await api<SessionResult>(
         "session",
         send(role === "admin" ? { role, password } : { role, demo: true }),
       );
       setPassword("");
-      await refresh();
+      setSession(result.session);
+      setDemo(result.demoEnabled);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -61,7 +60,6 @@ export default function CXAApp({
       setError((e as Error).message);
     }
   };
-  if (!ready) return <div className="cxa-loading">جارٍ تجهيز تجربتك…</div>;
   if (session && (!admin || session.role === "admin"))
     return (
       <>
@@ -69,7 +67,7 @@ export default function CXAApp({
         {session.role === "admin" ? (
           <AdminView onLogout={logout} />
         ) : (
-          <MemberView session={session} onLogout={logout} />
+          <MemberView session={session} onLogout={logout} voiceEnabled={bootstrap.voiceEnabled} />
         )}
       </>
     );

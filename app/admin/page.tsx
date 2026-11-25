@@ -1,4 +1,5 @@
 import CXAApp from "../../components/cxa/App";
-export default function AdminPage() {
-  return <CXAApp adminEntry />;
+import { getAppBootstrap } from "../../lib/cxa/bootstrap";
+export default async function AdminPage() {
+  return <CXAApp adminEntry bootstrap={await getAppBootstrap()} />;
 }

@@ -22,7 +22,9 @@ export function safeEqual(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 export function getSession(request: NextRequest): Session | null {
-  const token = request.cookies.get(cookieName)?.value;
+  return readSessionCookie(request.cookies.get(cookieName)?.value);
+}
+export function readSessionCookie(token: string | undefined): Session | null {
   if (!token) return null;
   try {
     const [payload, sig, extra] = token.split(".");
@@ -61,6 +63,7 @@ export function setSession(
     path: "/",
     maxAge: 8 * 3600,
   });
+  return session;
 }
 export function clearSession(response: NextResponse) {
   response.cookies.set(cookieName, "", { path: "/", maxAge: 0 });
