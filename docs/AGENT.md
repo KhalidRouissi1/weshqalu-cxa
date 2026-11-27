@@ -14,11 +14,26 @@ Application submission remains demo-only, as with the original form. Staff still
 
 ## Enable AI planning
 
-Set `CXA_OPENAI_API_KEY` in the app’s server `.env.local` (or deployment secrets). The existing `CXA_OPENAI_MODEL` defaults to `gpt-4.1-mini`; use a Responses-compatible model with function calling. Restart the app after changing configuration. Never put a key in a `NEXT_PUBLIC_` variable or browser UI.
+Both OpenAI and Gemini are implemented. Add keys only to the server `.env.local` or deployment secrets, then restart. The same provider selection applies to the conversation, feedback classification and administrative recommendation drafting. Documents are not sent to either model.
 
-No key is configured in the prepared workspace. The app currently labels itself as a guided assistant. Its workflows operate without an AI provider. With a key, the server calls the OpenAI Responses API using strict function schemas, `store: false`, at most three model rounds and six successful tool calls, and a 16-second provider budget. There are no submission, payment, admin, arbitrary HTTP, file-reading, shell, or activation tools. A provider failure is shown and the guided flow remains usable.
+```dotenv
+CXA_AI_PROVIDER=auto
+# CXA_OPENAI_API_KEY=your-openai-key
+CXA_OPENAI_MODEL=gpt-4.1-mini
+# Add Gemini later, or use it on its own:
+# CXA_GEMINI_API_KEY=your-gemini-key
+CXA_GEMINI_MODEL=gemini-4-hydrogen
+```
 
-Implementation follows [OpenAI’s function-calling guide](https://developers.openai.com/api/docs/guides/function-calling). Tests mock provider responses; no paid request or real-provider verification was performed.
+Uncomment only the key lines you actually configure; the example values are placeholders, not working credentials. `auto` selects OpenAI first if its key is present, otherwise Gemini if its key is present. `CXA_AI_PROVIDER=openai` or `CXA_AI_PROVIDER=gemini` selects that provider explicitly, even when both keys exist. If an explicitly selected provider has no key, the app stays in guided mode. Invalid provider names also stay in guided mode. Model names are configurable independently; Gemini’s default follows Google’s current compatibility examples. Availability depends on the supplied key and model access. Never put keys in `NEXT_PUBLIC_` variables or browser storage.
+
+OpenAI uses the Responses API with strict function schemas and `store: false`. Gemini uses Google's documented OpenAI-compatible Chat Completions endpoint; requests and keys go directly to Google, and the adapter preserves thought-signature metadata during tool continuation. Both use the same bounded three-round task runner and allowlisted tools. Model tools cannot submit, activate, pay, administer, read files, execute shell commands or call arbitrary URLs. The existing member review and confirmation endpoints remain the only submission path.
+
+Errors, invalid/incomplete responses and quota failures fall back visibly to guided mode. The app does **not** send a failed conversation to the other provider automatically; choose a different provider explicitly if needed. The provider HTTP budget remains 16 seconds for task planning, and structured analysis uses 15 seconds.
+
+Neither real key is configured in this workspace, so live authentication, quota and model availability have not been verified. Provider tests use simulated replies and make no paid requests. They cover provider priority and explicit selection, Arabic/English draft preparation, structured analysis, tool IDs, reasoning/signature history, malformed responses and error fallback without duplicate submission.
+
+Implementation references: [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling), [Google’s OpenAI compatibility API](https://ai.google.dev/gemini-api/docs/openai).
 
 ## Confirmation and persistence
 

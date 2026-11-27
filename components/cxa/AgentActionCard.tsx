@@ -4,6 +4,8 @@ import { AgentAction, AgentPayload, AgentResult } from "../../domain/agent";
 import { applicationStatuses, membershipPlans } from "../../domain/membership";
 import { services } from "../../domain/types";
 import { api, send } from "../../services/cxa/client";
+import { useVoiceFormTarget } from "./VoiceForms";
+import { membershipVoiceFields, supportVoiceFields } from "../../services/cxa/voice-form";
 import { Icon, Notice } from "./Shared";
 
 export default function AgentActionCard({ initial, initialResult, onChange, onOpen }: {
@@ -34,6 +36,13 @@ export default function AgentActionCard({ initial, initialResult, onChange, onOp
       .finally(() => { if (active) setSyncing(false); });
     return () => { active = false; };
   }, [initial.id]);
+  const voice = useVoiceFormTarget({
+    label: membership ? "طلب العضوية" : "ملاحظة للفريق", formType: action.type,
+    fields: membership ? membershipVoiceFields.filter(f => f.key !== "membershipNumber" || payload.kind === "renewal") : supportVoiceFields.filter(f => ["fullName","phone","text","service"].includes(f.key)),
+    values: payload,
+    enabled: action.status === "draft" && !reviewing && !busy && !syncing,
+    apply: values => setPayload(previous => ({ ...previous, ...values })),
+  });
   const update = (key: keyof AgentPayload, value: string) => setPayload(p => ({ ...p, [key]: value }));
   const review = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return;
@@ -83,15 +92,15 @@ export default function AgentActionCard({ initial, initialResult, onChange, onOp
       </dl>
       <p>لم يُرسل الطلب بعد. {action.demo ? "هذا طلب تجريبي لا يُرسل إلى الجمعية؛ استخدم بيانات افتراضية." : "سيُسجل للفريق بعد تأكيدك."}</p>
       <div className="agent-action-buttons"><button className="cxa-button primary" disabled={busy} onClick={() => void confirm()}>{busy ? "جارٍ تأكيد الإرسال…" : action.demo ? "أؤكد البيانات وأرسل الطلب التجريبي" : "أؤكد البيانات وأرسل الطلب"}</button><button className="cxa-button quiet" disabled={busy} onClick={() => setReviewing(false)}>تعديل البيانات</button><button className="cxa-text-button" disabled={busy} onClick={() => void cancel()}>إلغاء المسودة</button></div>
-    </div> : <form className="agent-action-form" onSubmit={review}><fieldset className="agent-fields" disabled={busy || syncing}>
+    </div> : <form ref={voice.formRef} className="agent-action-form" onSubmit={review} onFocusCapture={voice.focus}>{voice.button}{voice.status}<fieldset className="agent-fields" disabled={busy || syncing}>
       <p className="agent-draft-state">١ · مسودة قابلة للتعديل — لم تُرسل</p>
-      {membership && <div className="restore-form-row"><label>نوع العضوية<select value={payload.plan} onChange={e => update("plan", e.target.value)}>{Object.entries(membershipPlans).map(([key,p]) => <option value={key} key={key}>{p.name}</option>)}</select></label><label>نوع الطلب<select value={payload.kind} onChange={e => update("kind",e.target.value)}><option value="new">طلب جديد</option><option value="renewal">تجديد العضوية</option></select></label></div>}
-      <div className="restore-form-row"><label>الاسم الكامل<input required minLength={2} maxLength={120} autoComplete="name" value={payload.fullName} onChange={e => update("fullName",e.target.value)} /></label>{membership ? <label>البريد الإلكتروني<input required type="email" maxLength={254} autoComplete="email" dir="ltr" value={payload.email} onChange={e => update("email",e.target.value)} /></label> : <label>رقم التواصل (اختياري)<input type="tel" maxLength={25} dir="ltr" value={payload.phone} onChange={e => update("phone",e.target.value)} /></label>}</div>
+      {membership && <div className="restore-form-row"><label>نوع العضوية<select {...voice.fieldProps("plan")} value={payload.plan} onChange={e => update("plan", e.target.value)}>{Object.entries(membershipPlans).map(([key,p]) => <option value={key} key={key}>{p.name}</option>)}</select></label><label>نوع الطلب<select {...voice.fieldProps("kind")} value={payload.kind} onChange={e => update("kind",e.target.value)}><option value="new">طلب جديد</option><option value="renewal">تجديد العضوية</option></select></label></div>}
+      <div className="restore-form-row"><label>الاسم الكامل<input required minLength={2} maxLength={120} autoComplete="name" {...voice.fieldProps("fullName")} value={payload.fullName} onChange={e => update("fullName",e.target.value)} /></label>{membership ? <label>البريد الإلكتروني<input required type="email" maxLength={254} autoComplete="email" dir="ltr" {...voice.fieldProps("email")} value={payload.email} onChange={e => update("email",e.target.value)} /></label> : <label>رقم التواصل (اختياري)<input type="tel" maxLength={25} dir="ltr" {...voice.fieldProps("phone")} value={payload.phone} onChange={e => update("phone",e.target.value)} /></label>}</div>
       {membership ? <>
-        {payload.kind === "renewal" && <label>رقم العضوية<input required maxLength={120} dir="ltr" value={payload.membershipNumber} onChange={e => update("membershipNumber",e.target.value)} /><small>للتجربة: DEMO-2026، أو رقم عضوية سبق تفعيلها لهذا البريد.</small></label>}
+        {payload.kind === "renewal" && <label>رقم العضوية<input required maxLength={120} dir="ltr" {...voice.fieldProps("membershipNumber")} value={payload.membershipNumber} onChange={e => update("membershipNumber",e.target.value)} /><small>للتجربة: DEMO-2026، أو رقم عضوية سبق تفعيلها لهذا البريد.</small></label>}
         <label>{membershipPlans[payload.plan].requirement}<input type="file" required={!file} accept="application/pdf,image/png,image/jpeg" onChange={e => setFile(e.target.files?.[0] || null)} /><small>PDF أو JPG أو PNG، حتى ٢ ميجابايت. المستند لا يُرفع إلا بعد تأكيد الإرسال.{file ? ` المحدد: ${file.name}` : ""}</small></label>
         <p className="cxa-caption">رسوم تجريبية: {membershipPlans[payload.plan].fee.toLocaleString("ar-SA")} ريال. لا يتم تحصيل أي مبلغ.</p>
-      </> : <><label>الخدمة<select value={payload.service} onChange={e => update("service",e.target.value)}>{Object.entries(services).map(([key,label]) => <option value={key} key={key}>{label}</option>)}</select></label><label>وصف الملاحظة<textarea required minLength={5} maxLength={8000} rows={4} value={payload.text} onChange={e => update("text",e.target.value)} /></label></>}
+      </> : <><label>الخدمة<select {...voice.fieldProps("service")} value={payload.service} onChange={e => update("service",e.target.value)}>{Object.entries(services).map(([key,label]) => <option value={key} key={key}>{label}</option>)}</select></label><label>وصف الملاحظة<textarea required minLength={5} maxLength={8000} rows={4} {...voice.fieldProps("text")} value={payload.text} onChange={e => update("text",e.target.value)} /></label></>}
       <div className="agent-action-buttons"><button className="cxa-button primary" disabled={busy}>{busy ? "جارٍ تجهيز المراجعة…" : "مراجعة الطلب"}</button><button type="button" className="cxa-text-button" disabled={busy} onClick={() => void cancel()}>إلغاء المسودة</button></div>
     </fieldset></form>}
   </section>;

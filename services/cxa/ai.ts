@@ -1,3 +1,4 @@
+import { getAIConfig, providerStructuredJSON } from "./ai-provider";
 import { analyzeRules } from "../../domain/analysis";
 import { Analysis, stages, topics } from "../../domain/types";
 
@@ -7,38 +8,9 @@ export async function structuredAI<T>(
   input: string,
   schema: Record<string, unknown>,
 ): Promise<T> {
-  const key = process.env.CXA_OPENAI_API_KEY;
-  if (!key) throw new Error("CXA AI is not configured");
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(15000),
-    body: JSON.stringify({
-      model: process.env.CXA_OPENAI_MODEL || "gpt-4.1-mini",
-      input: [
-        { role: "system", content: system },
-        { role: "user", content: input },
-      ],
-      text: { format: { type: "json_schema", name, strict: true, schema } },
-    }),
-  });
-  if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
-  const result = await response.json();
-  if (result.status && result.status !== "completed")
-    throw new Error("Incomplete AI response");
-  const content =
-    result.output_text ||
-    result.output
-      ?.flatMap(
-        (o: { content?: { type: string; text?: string }[] }) => o.content || [],
-      )
-      .filter((c: { type: string }) => c.type === "output_text")
-      .map((c: { text: string }) => c.text)
-      .join("");
-  return JSON.parse(content);
+  const config = getAIConfig();
+  if (!config) throw new Error("CXA AI is not configured");
+  return providerStructuredJSON<T>(config, name, system, input, schema);
 }
 export async function analyzeFeedback(text: string): Promise<Analysis> {
   try {

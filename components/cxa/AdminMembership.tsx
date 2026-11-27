@@ -12,13 +12,14 @@ export default function AdminMembership({ mode, refreshToken = 0 }: { mode: "app
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadedMode, setLoadedMode] = useState<typeof mode | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError("");
     const request = mode === "applications"
       ? api<ApplicationSummary[]>("journey/applications", { signal: controller.signal }).then(setItems)
       : api<ImprovementReport>("journey/improvement", { signal: controller.signal }).then(setReport);
-    request.catch(e => { if (e.name !== "AbortError") setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    request.then(() => { if (!controller.signal.aborted) setLoadedMode(mode); }).catch(e => { if (e.name !== "AbortError") setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [mode, refresh, refreshToken]);
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -31,7 +32,7 @@ export default function AdminMembership({ mode, refreshToken = 0 }: { mode: "app
   return <div className="journey-admin">
     <div className="cxa-row spread"><p>{mode === "applications" ? "طلبات التقديم والتجديد التجريبية، منفصلة عن ملاحظات الدعم." : "من الأسئلة الفعلية في النموذج وتقييماتها؛ لا تُخلط مع بيانات العرض المصطنعة."}</p><button className="cxa-button quiet" onClick={() => setRefresh(n => n + 1)}>تحديث</button></div>
     {error && <Notice error>{error}</Notice>}
-    {loading ? <p role="status">جارٍ تحميل البيانات…</p> : mode === "applications" ? <>
+    {loading && loadedMode !== mode ? <p role="status">جارٍ تحميل البيانات…</p> : mode === "applications" ? <>
       {!items.length && <section className="cxa-panel"><h2>لا توجد طلبات عضوية بعد</h2><p>افتح مساحة العضو، ثم «رحلة العضوية» وقدّم طلبًا تجريبيًا.</p></section>}
       <div className="journey-application-list">{items.map(item => <button key={item.id} className="cxa-panel journey-application-row" onClick={() => { setSelected(item); setStatus(applicationTransitions[item.status][0] || item.status); }}><span><strong>{item.fullName}</strong><small dir="ltr">{item.reference}</small></span><span>{membershipPlans[item.plan].name}<small>{item.kind === "renewal" ? "تجديد" : "تقديم جديد"}</small></span><span className="cxa-badge">{applicationStatuses[item.status]}</span><small>{date(item.createdAt)}</small></button>)}</div>
       {selected && <section className="cxa-panel journey-form"><div className="cxa-row spread"><h2>مراجعة {selected.reference}</h2><button className="cxa-text-button" onClick={() => setSelected(null)}>إغلاق</button></div><p>{selected.fullName} · <bdi>{selected.email}</bdi></p><p>{applicationStatuses[selected.status]} · {selected.note}</p><a className="cxa-button quiet" href={`/api/cxa/journey/applications/${selected.id}/document`}>تنزيل المستند: {selected.document.name}</a>

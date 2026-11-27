@@ -377,7 +377,7 @@ async function handle(
       const analysis = analyzeRules(question);
       const state = await readState();
       const base = answerFromKnowledge(question, analysis, state.knowledge, session!.demo);
-      const { answer, agent } = await runMemberAgent(text, session!, base, parseAgentHistory(body.history));
+      const { answer, agent } = await runMemberAgent(text, session!, base, parseAgentHistory(body.history), body.formType === "support" || body.formType === "membership" ? body.formType : undefined);
       const questionId = randomUUID();
       await transaction(current => { current.questions.push({
         id: questionId, memberId: session!.memberId!, demo: session!.demo, text,

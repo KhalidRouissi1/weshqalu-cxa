@@ -12,7 +12,7 @@ const original = { ...process.env };
 let folder: string, member = "", admin = "", application: ApplicationSummary;
 before(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "membership-test-"));
-  Object.assign(process.env, { CXA_DATA_FILE: path.join(folder, "state.json"), CXA_DATABASE_URL: "", CXA_DEMO_MODE: "true", CXA_OPENAI_API_KEY: "", CXA_ADMIN_PASSWORD: "test-admin", CXA_SESSION_SECRET: "isolated-journey-tests-session-signing-secret" });
+  Object.assign(process.env, { CXA_DATA_FILE: path.join(folder, "state.json"), CXA_DATABASE_URL: "", CXA_DEMO_MODE: "true", CXA_OPENAI_API_KEY: "", CXA_GEMINI_API_KEY: "", CXA_AI_PROVIDER: "auto", CXA_ADMIN_PASSWORD: "test-admin", CXA_SESSION_SECRET: "isolated-journey-tests-session-signing-secret" });
 });
 after(async () => { process.env = original; await rm(folder, { recursive: true, force: true }); });
 async function call(route: string, method = "GET", data?: unknown, cookie = "") {

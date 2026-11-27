@@ -2,14 +2,17 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { applicationStatuses, ApplicationSummary, membershipPlans, Plan } from "../../domain/membership";
 import { api, send } from "../../services/cxa/client";
+import { useVoiceFormTarget } from "./VoiceForms";
+import { membershipVoiceFields } from "../../services/cxa/voice-form";
 import { Notice, date } from "./Shared";
 
 type Step = "choose" | "apply" | "track";
-export default function MembershipJourney({ initialStep = "choose", initialRecord, demo, onBack }: { initialStep?: Step; initialRecord?: ApplicationSummary; demo: boolean; onBack: () => void }) {
+export default function MembershipJourney({ initialStep = "choose", initialKind = "new", initialRecord, demo, onBack }: { initialStep?: Step; initialKind?: "new" | "renewal"; initialRecord?: ApplicationSummary; demo: boolean; onBack: () => void }) {
   const [step, setStep] = useState<Step>(initialRecord ? "track" : initialStep);
   const [answers, setAnswers] = useState({ organization: "", student: "", goal: "" });
   const [plan, setPlan] = useState<Plan>("professional");
-  const [kind, setKind] = useState("new");
+  const [kind, setKind] = useState<string>(initialKind);
+  const [draft, setDraft] = useState({ fullName: "", email: "", membershipNumber: "" });
   const [formId, setFormId] = useState("");
   const [error, setError] = useState("");
   const [field, setField] = useState("");
@@ -72,6 +75,15 @@ export default function MembershipJourney({ initialStep = "choose", initialRecor
   const trackAnother = () => {
     setRecord(null); setReference(""); setEmail(""); setCopiedReference(""); setCopyError(""); setError(""); setCheckMessage(""); setCheckedAt("");
   };
+  const voice = useVoiceFormTarget({
+    label: "طلب العضوية", formType: "membership", fields: membershipVoiceFields.filter(f => f.key !== "membershipNumber" || kind === "renewal"),
+    values: { ...draft, plan, kind }, enabled: step === "apply" && !busy && demo,
+    apply: values => {
+      setDraft(previous => ({ ...previous, ...Object.fromEntries(Object.entries(values).filter(([key]) => ["fullName","email","membershipNumber"].includes(key))) }));
+      if (values.plan) setPlan(values.plan as Plan);
+      if (values.kind) setKind(values.kind);
+    },
+  });
   const inlineError = (name: string) => field === name ? <small className="journey-field-error" role="alert">{error}</small> : null;
   const fileField = <label>المستند المطلوب <span className="cxa-caption">PDF أو JPG أو PNG، حتى ٢ ميجابايت</span>
     <input name="document" type="file" accept="application/pdf,image/png,image/jpeg" required aria-invalid={field === "document"} />{inlineError("document")}</label>;
@@ -93,14 +105,14 @@ export default function MembershipJourney({ initialStep = "choose", initialRecor
       </div>
       <div className="journey-plans">{Object.entries(membershipPlans).map(([id, item]) => <article key={id} className={`cxa-panel ${complete && recommended === id ? "recommended" : ""}`}><h2>{item.name}</h2><p className="journey-price">{item.fee.toLocaleString("ar-SA")} <span>ريال / سنة</span></p><p>{item.audience}</p><small>سنة من تاريخ التفعيل · رسوم تجريبية</small><button className="cxa-button quiet" onClick={() => { setPlan(id as Plan); switchStep("apply"); }}>اختيار العضوية</button></article>)}</div>
     </>}
-    {step === "apply" && <form className="journey-form cxa-panel" onSubmit={e => void upload(e)}>
-      <h2>طلب عضوية تجريبي</h2>
+    {step === "apply" && <form ref={voice.formRef} className="journey-form cxa-panel" onSubmit={e => void upload(e)} onFocusCapture={voice.focus}>
+      <h2>طلب عضوية تجريبي</h2>{voice.button}{voice.status}
       {!demo && <Notice>التقديم متاح للعرض التجريبي حاليًا حتى اعتماد المحتوى والربط بنظام الجمعية.</Notice>}
-      <div className="journey-form-grid"><label>نوع الطلب<select value={kind} onChange={e => setKind(e.target.value)}><option value="new">طلب جديد</option><option value="renewal">تجديد العضوية</option></select></label>
-      <label>نوع العضوية<select value={plan} onChange={e => setPlan(e.target.value as Plan)}>{Object.entries(membershipPlans).map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}</select></label>
-      <label>الاسم الكامل<input name="fullName" required minLength={2} maxLength={120} autoComplete="name" aria-invalid={field === "fullName"} />{inlineError("fullName")}</label>
-      <label>البريد الإلكتروني<input name="email" type="email" required maxLength={254} dir="ltr" autoComplete="email" aria-invalid={field === "email"} />{inlineError("email")}</label></div>
-      {kind === "renewal" && <label>رقم العضوية<input name="membershipNumber" required maxLength={120} dir="ltr" placeholder="DEMO-2026" aria-invalid={field === "membershipNumber"} /><small>للتجربة: DEMO-2026، أو رقم عضوية سبق تفعيلها لهذا البريد.</small>{inlineError("membershipNumber")}</label>}
+      <div className="journey-form-grid"><label>نوع الطلب<select {...voice.fieldProps("kind")} value={kind} onChange={e => setKind(e.target.value)}><option value="new">طلب جديد</option><option value="renewal">تجديد العضوية</option></select></label>
+      <label>نوع العضوية<select {...voice.fieldProps("plan")} value={plan} onChange={e => setPlan(e.target.value as Plan)}>{Object.entries(membershipPlans).map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}</select></label>
+      <label>الاسم الكامل<input {...voice.fieldProps("fullName")} value={draft.fullName} onChange={e => setDraft(previous => ({ ...previous, fullName: e.target.value }))} required minLength={2} maxLength={120} autoComplete="name" aria-invalid={field === "fullName"} />{inlineError("fullName")}</label>
+      <label>البريد الإلكتروني<input {...voice.fieldProps("email")} value={draft.email} onChange={e => setDraft(previous => ({ ...previous, email: e.target.value }))} type="email" required maxLength={254} dir="ltr" autoComplete="email" aria-invalid={field === "email"} />{inlineError("email")}</label></div>
+      {kind === "renewal" && <label>رقم العضوية<input {...voice.fieldProps("membershipNumber")} value={draft.membershipNumber} onChange={e => setDraft(previous => ({ ...previous, membershipNumber: e.target.value }))} required maxLength={120} dir="ltr" placeholder="DEMO-2026" aria-invalid={field === "membershipNumber"} /><small>للتجربة: DEMO-2026، أو رقم عضوية سبق تفعيلها لهذا البريد.</small>{inlineError("membershipNumber")}</label>}
       <p>{membershipPlans[plan].requirement}{plan === "student" ? " مطلوب لعضوية الطالب." : " — متطلب للنموذج فقط، ويحتاج اعتماد الجمعية."}</p>
       {fileField}
       {field === "formId" && inlineError("formId")}

@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DashboardReport } from "../../domain/report";
 import { Feedback, Filters, Knowledge, services } from "../../domain/types";
 import { api, send } from "../../services/cxa/client";
@@ -58,6 +58,13 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
   const [selected, setSelected] = useState<Feedback | null>(null),
     [evidence, setEvidence] = useState<Feedback[]>([]),
     [draft, setDraft] = useState<Partial<Knowledge>>(defaultKnowledge);
+  const refreshScroll = useRef<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const position = refreshScroll.current;
+    if (!position) return;
+    refreshScroll.current = null;
+    window.scrollTo({ left: position.x, top: position.y, behavior: "instant" });
+  }, [report, items]);
   const query = new URLSearchParams(
     Object.entries(filters).filter(([, value]) => !!value) as [
       string,
@@ -76,6 +83,9 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
       ),
     ])
       .then(([dashboard, feedback]) => {
+        // Keep the reader's current position when shared dashboard data changes.
+        // Capture at completion so scrolling during the request is respected.
+        refreshScroll.current = { x: window.scrollX, y: window.scrollY };
         setReport(dashboard);
         setItems(feedback.items);
         setTotal(feedback.total);

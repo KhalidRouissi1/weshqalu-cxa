@@ -1,3 +1,4 @@
+import { getAIConfig } from "../../services/cxa/ai-provider";
 import { cookies } from "next/headers";
 import { Session } from "../../domain/types";
 import { readSessionCookie } from "./auth";
@@ -15,7 +16,7 @@ export async function getAppBootstrap(): Promise<AppBootstrap> {
   return {
     session: readSessionCookie(jar.get("cxa_session")?.value),
     demoEnabled: process.env.CXA_DEMO_MODE !== "false",
-    agentMode: process.env.CXA_OPENAI_API_KEY ? "ai" : "guided",
+    agentMode: getAIConfig() ? "ai" : "guided",
     voiceEnabled: !!(
       process.env.CXA_HAMSA_API_KEY &&
       process.env.CXA_HAMSA_AGENT_ID &&
