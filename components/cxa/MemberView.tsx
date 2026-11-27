@@ -65,6 +65,12 @@ export default function MemberView({
   agentMode: "ai" | "guided";
 }) {
   const [mobileMenu, setMobileMenu] = useState(false);
+  useEffect(() => {
+    if (!mobileMenu) return;
+    const previous = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    return () => { document.documentElement.style.overflow = previous; };
+  }, [mobileMenu]);
   const [journeyRecord, setJourneyRecord] = useState<ApplicationSummary>();
   const [journeyStep, setJourneyStep] = useState<"choose" | "apply">("choose");
   const [journeyKind, setJourneyKind] = useState<"new" | "renewal">("new");
@@ -348,7 +354,7 @@ export default function MemberView({
   );
   return (
     <VoiceFormsProvider enabled={voiceEnabled} onOpen={() => setVoiceOpen(true)} onFormTypeChange={setActiveFormType} onNavigate={navigateByVoice}>
-    <div className={`member-app member-view-${view} ${mobileMenu ? "member-menu-open" : ""}`}>
+    <div className={`member-app member-view-${view} ${mobileMenu ? "member-menu-open" : ""} ${voiceOpen ? "is-voice-open" : ""}`}>
       <header className="member-topbar">
         <button type="button" className="member-menu-toggle cxa-icon-button" aria-label="القائمة" aria-expanded={mobileMenu} onClick={() => setMobileMenu(v => !v)}>☰</button>
         <Brand />
@@ -375,6 +381,7 @@ export default function MemberView({
       {mobileMenu && <button className="member-menu-backdrop" aria-label="إغلاق القائمة" onClick={() => setMobileMenu(false)} />}
       <div className="member-layout">
         <aside className="member-sidebar">
+          <div className="member-drawer-heading"><strong>مساحتك</strong><button type="button" aria-label="إغلاق القائمة" onClick={() => setMobileMenu(false)}>×</button></div>
           <p className="member-nav-label">مساحتك</p>
           <nav aria-label="خدمات العضو" onClick={() => setMobileMenu(false)}>
             <button

@@ -830,15 +830,15 @@ test("voice token errors are actionable and never return provider secrets or mal
     assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 502);
   } finally { globalThis.fetch = originalFetch; }
 });
-test("voice call-token requests are throttled per member", async () => {
+test("voice reconnects are not blocked by an app call-count cap", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return Response.json({ data: { callToken: "ct_limited" } }); };
   try {
     for (let i = 0; i < 12; i++) await request("voice/call-token", "POST", undefined, memberCookie);
     const before = calls;
-    assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 429);
-    assert.equal(calls, before);
+    assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 200);
+    assert.equal(calls, before + 1);
     assert.equal((await request("voice/call-token", "POST", undefined, otherCookie)).status, 200);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -1166,10 +1166,12 @@ test("restored operational filters validate unknown priorities and archive modes
 
 test("legacy Hamsa server proxy binds the room to its member and retains form tools", async () => {
   const originalFetch = globalThis.fetch;
+  let destroyCalls = 0;
   const claims = {video:{room:"test-room"},roomConfig:{agents:[{metadata:JSON.stringify({jobId:"test-job"})}]}};
   const token = `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
   globalThis.fetch = async (url, options) => {
     const body = JSON.parse(String(options?.body));
+    if (String(url).endsWith("destroy")) { assert.equal(body.roomName,"test-room"); destroyCalls++; return Response.json({success:destroyCalls !== 1},{status:destroyCalls === 1 ? 404 : 200}); }
     assert.equal(body.voiceAgentId, "configured-member-agent");
     if (String(url).endsWith("participant-token")) return Response.json({success:true,data:{liveKitAccessToken:token,jobId:"test-job"}});
     assert.ok(String(url).endsWith("conversation-init"));
@@ -1185,6 +1187,13 @@ test("legacy Hamsa server proxy binds the room to its member and retains form to
     const init = await request("voice/v1/voice-agents/room/conversation-init", "POST", {jobId:"test-job",tools:[{function:{name:"open_member_page"}},{function:{name:"unsafe_tool"}}]},cookie);
     assert.equal(init.status,200);
     assert.equal((await request("voice/v1/voice-agents/room/conversation-init","POST",{jobId:"other-job"},cookie)).status,403);
+    const replacement = await request("voice/v1/voice-agents/room/participant-token", "POST", {params:{callId:"22222222-2222-2222-2222-222222222222"}},cookie);
+    assert.equal(replacement.status,200); // A leftover cookie must never lock out a new call.
+    const replacementCookie = `${memberCookie}; ${replacement.cookie}`;
+    assert.equal((await request("voice/end","POST",{callId:"11111111-1111-1111-1111-111111111111"},replacementCookie)).status,403);
+    const ended = await request("voice/end","POST",{callId:"22222222-2222-2222-2222-222222222222"},replacementCookie);
+    assert.equal(ended.status,200);
+    assert.equal(ended.headers.get("set-cookie"),null); // Late cleanup cannot clear a new call cookie.
   } finally {globalThis.fetch = originalFetch;}
 });
 

@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HamsaVoiceAgent } from "@hamsa-ai/voice-agents-sdk";
-import { api } from "../../services/cxa/client";
+import { api, send } from "../../services/cxa/client";
 import {
   mergeVoiceLine,
   VoiceLine,
 } from "../../services/cxa/voice-transcript";
 import { Icon, Notice } from "./Shared";
+import VoiceTranscript from "./VoiceTranscript";
 import { useVoiceForms } from "./VoiceForms";
 type Phase =
   | "idle"
@@ -26,7 +27,7 @@ const labels: Record<Phase, string> = {
   error: "لم تكتمل المكالمة",
 };
 function endCall(agent: HamsaVoiceAgent | null) {
-  agent?.end();
+  try { const ending = agent?.end(); void Promise.resolve(ending).catch(() => undefined); } catch { /* A dropped connection may already be closed. */ }
 }
 type VoiceConfig = { enabled: boolean; transport?: "server_proxy" | "call_token"; agentId?: string; params?: Record<string, unknown> };
 export default function MemberVoicePanel({
@@ -43,6 +44,7 @@ export default function MemberVoicePanel({
   const [phase, setPhase] = useState<Phase>("idle");
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [error, setError] = useState("");
+  const [configAttempt, setConfigAttempt] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const forms = useVoiceForms();
   const formsRef = useRef(forms); formsRef.current = forms;
@@ -54,21 +56,31 @@ export default function MemberVoicePanel({
   const updateLines = useRef(onLines);
   updateLines.current = onLines;
   const generation = useRef(0);
+  const autoStarted = useRef(false);
+  const callId = useRef<string | null>(null);
+  const cleanup = useRef<Promise<unknown>>(Promise.resolve());
   const voiceConfig = useRef<VoiceConfig | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const live = ["connecting", "listening", "speaking", "paused"].includes(
     phase,
   );
-  const transcriptEnd = useRef<HTMLDivElement>(null);
+  const releaseLegacy = useCallback(() => {
+    const id = callId.current;
+    callId.current = null;
+    if (id && voiceConfig.current?.transport === "server_proxy") {
+      cleanup.current = api("voice/end", { ...send({ callId: id }), signal: AbortSignal.timeout(3000), keepalive: true }).catch(() => undefined);
+    }
+  }, []);
   const stop = useCallback(() => {
     generation.current += 1;
     if (timeout.current) clearTimeout(timeout.current);
     const active = agent.current;
     agent.current = null;
     endCall(active);
+    releaseLegacy();
     setPhase("ended");
     setStartedAt(null);
-  }, []);
+  }, [releaseLegacy]);
   useEffect(() => {
     const controller = new AbortController();
     api<VoiceConfig>("voice/config", { signal: controller.signal })
@@ -80,6 +92,7 @@ export default function MemberVoicePanel({
         if (e.name !== "AbortError") {
           setError(e.message);
           setConfigured(false);
+          setPhase("error");
         }
       });
     return () => {
@@ -88,18 +101,19 @@ export default function MemberVoicePanel({
       if (timeout.current) clearTimeout(timeout.current);
       endCall(agent.current);
       agent.current = null;
+      releaseLegacy();
     };
-  }, []);
+  }, [releaseLegacy, configAttempt]);
   useEffect(() => {
     if (!startedAt) return;
     const interval = setInterval(() => {
       const seconds = Math.floor((Date.now() - startedAt) / 1000);
       setElapsed(seconds);
-      if (seconds >= 300) stop();
+
     }, 1000);
     return () => clearInterval(interval);
   }, [startedAt, stop]);
-  const start = async () => {
+  const start = useCallback(async () => {
     if (live || !configured) return;
     const current = ++generation.current;
     setError("");
@@ -112,12 +126,14 @@ export default function MemberVoicePanel({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((track) => track.stop());
       if (current !== generation.current) return;
+      await cleanup.current;
       const { HamsaVoiceAgent } = await import("@hamsa-ai/voice-agents-sdk");
       if (current !== generation.current) return;
       const config = voiceConfig.current;
       if (!config?.agentId) throw new Error("Voice agent unavailable");
       const call = config.transport === "server_proxy" ? new HamsaVoiceAgent("server-proxy", { API_URL: `${window.location.origin}/api/cxa/voice` }) : new HamsaVoiceAgent();
       agent.current = call;
+      callId.current = crypto.randomUUID();
       const append = (speaker: VoiceLine["speaker"], text: string) => {
         if (current !== generation.current) return;
         currentLines.current = mergeVoiceLine(currentLines.current, {
@@ -149,6 +165,7 @@ export default function MemberVoicePanel({
         generation.current += 1;
         agent.current = null;
         if (timeout.current) clearTimeout(timeout.current);
+        releaseLegacy();
         setPhase("ended");
         setStartedAt(null);
       });
@@ -170,7 +187,7 @@ export default function MemberVoicePanel({
         agentId: config.agentId,
         voiceEnablement: true,
         params: {
-          ...config.params, callId: crypto.randomUUID(),
+          ...config.params, callId: callId.current,
           member_context: JSON.stringify({ ...JSON.parse(String(config.params?.member_context || "{}")), current_form: formsRef.current.snapshot() }),
         },
         tools: [
@@ -210,7 +227,13 @@ export default function MemberVoicePanel({
               : "تعذر بدء المكالمة. أعد المحاولة أو تابع بالكتابة.",
       );
     }
-  };
+  }, [live, configured, stop, releaseLegacy]);
+  useEffect(() => {
+    if (configured && !autoStarted.current) {
+      autoStarted.current = true;
+      void start();
+    }
+  }, [configured, start]);
   return (
     <section className="member-voice-toolbar" aria-label="المساعد الصوتي داخل الصفحة">
       <div className="voice-toolbar-heading">
@@ -218,18 +241,18 @@ export default function MemberVoicePanel({
         <div><strong>{forms.activeLabel ? `نعبّئ معًا: ${forms.activeLabel}` : "تحدّث مع وشقالوا هنا"}</strong><span role="status">{labels[phase]}{live ? ` · ${String(Math.floor(elapsed / 60)).padStart(2,"0")}:${String(elapsed % 60).padStart(2,"0")}` : ""}</span></div>
         <button type="button" className="cxa-text-button" onClick={onClose} aria-label="إغلاق المساعد الصوتي">إغلاق ×</button>
       </div>
-      <p>افتح النموذج وقل البيانات، أو اضغط على خانة وأملِ قيمتها. تبقى في الصفحة نفسها، وتراجع البيانات قبل الإرسال.</p>
+      {forms.activeLabel && <p>قل بياناتك لتظهر في النموذج أمامك، ثم راجعها قبل الإرسال.</p>}
       {error && <Notice error>{error}</Notice>}
       {configured === false && !error && <Notice>خدمة الصوت غير مهيأة حاليًا.</Notice>}
       <div className="voice-toolbar-controls">
-        {!live ? <button type="button" className="cxa-button primary" disabled={configured !== true} onClick={start}><Icon name="phone" size={18} />{configured === null ? "جارٍ التحقق…" : "بدء المكالمة"}</button> : <>
+        {!live && phase !== "idle" ? <button type="button" className="cxa-button primary" onClick={() => { if (configured === false) { autoStarted.current = false; setConfigured(null); setError(""); setConfigAttempt(n => n + 1); } else void start(); }}><Icon name="phone" size={18} />إعادة الاتصال</button> : live ? <>
           <button type="button" className="cxa-button quiet" disabled={phase === "connecting"} onClick={() => { if (phase === "paused") { agent.current?.resume(); setPhase("listening"); } else { agent.current?.pause(); setPhase("paused"); } }}>{phase === "paused" ? "استئناف" : "إيقاف مؤقت"}</button>
           <button type="button" className="cxa-button voice-end-call" onClick={stop}>إنهاء المكالمة</button>
-        </>}
+        </> : <p role="status">جارٍ تجهيز الاتصال…</p>}
         <small>يبدأ الميكروفون بعد موافقتك · همسة{demo ? " · بيانات تجريبية" : ""}</small>
       </div>
       {forms.lastUpdate && <p className="voice-form-update" role="status">تمت تعبئة: {forms.lastUpdate.label}</p>}
-      {!!lines.length && <details className="voice-toolbar-transcript"><summary>نص الحديث · {lines.length}</summary><div role="log" aria-label="نص المكالمة الصوتية">{lines.map((line,i) => <p key={i}><strong>{line.speaker === "member" ? "أنت" : "وشقالوا"}: </strong>{line.text}</p>)}<div ref={transcriptEnd} /></div></details>}
+      <VoiceTranscript lines={lines} connecting={phase === "connecting" || phase === "idle"} />
     </section>
   );
 }

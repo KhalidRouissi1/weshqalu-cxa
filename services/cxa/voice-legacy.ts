@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Session } from "../../domain/types";
-import { rateLimit, safeEqual } from "../../lib/cxa/auth";
+import { safeEqual } from "../../lib/cxa/auth";
 import { readState } from "../../lib/cxa/store";
 import { membershipStatus } from "./membership";
 
@@ -56,7 +56,7 @@ async function provider(path: string, method: string, body: unknown) {
         "User-Agent": "Mozilla/5.0",
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(path === "destroy" ? 3000 : 20000),
       cache: "no-store",
     },
   );
@@ -94,7 +94,7 @@ export async function handleLegacyVoice(
   );
   const route = path.join("/");
   if (request.method === "GET" && route === "config")
-    return json({ enabled: configured, provider: "hamsa", maxSeconds: 300 });
+    return json({ enabled: configured, provider: "hamsa", maxSeconds: null });
   if (!configured)
     return json(
       {
@@ -128,21 +128,16 @@ export async function handleLegacyVoice(
       return json({ error: "طلب المكالمة غير صالح." }, 400);
     }
     if (tokenRoute) {
-      if (!rateLimit(`voice:${session.memberId}`, 12))
-        return json(
-          { error: "بدأت مكالمات كثيرة. حاول مجددًا بعد قليل." },
-          429,
-        );
       const params = body.params as Record<string, unknown> | undefined;
       const callId = params?.callId;
       if (typeof callId !== "string" || !/^[a-z0-9-]{36}$/i.test(callId))
         return json({ error: "معرّف المكالمة غير صالح." }, 400);
       const existing = readGrant(request, session);
-      if (existing)
-        return json(
-          { error: "أنهِ المكالمة الحالية قبل بدء مكالمة جديدة." },
-          409,
-        );
+      if (existing) {
+        // A disconnected call can leave its signed cookie behind. Retire only
+        // this member's previous room; never block a fresh call on stale state.
+        await provider("destroy", "DELETE", { roomName: existing.room }).catch(() => undefined);
+      }
       const result = await provider("participant-token", "POST", {
         voiceAgentId: (process.env.CXA_HAMSA_AGENT_ID || process.env.HAMSA_AGENT_ID),
         params: { ...await context(session), ...(body.params && typeof body.params === "object" ? body.params : {}) },
@@ -196,8 +191,6 @@ export async function handleLegacyVoice(
     if (initRoute) {
       if (body.jobId !== grant.jobId)
         return json({ error: "جلسة المكالمة غير صالحة." }, 403);
-      if (!rateLimit(`voice-init:${grant.jobId}`, 2))
-        return json({ error: "تم تجهيز هذه المكالمة بالفعل." }, 409);
       const result = await provider("conversation-init", "POST", {
         voiceAgentId: (process.env.CXA_HAMSA_AGENT_ID || process.env.HAMSA_AGENT_ID),
         jobId: grant.jobId,
@@ -214,15 +207,10 @@ export async function handleLegacyVoice(
     if (destroyRoute && body.roomName !== grant.room)
       return json({ error: "لا يمكن إنهاء مكالمة أخرى." }, 403);
     await provider("destroy", "DELETE", { roomName: grant.room });
-    const response = json({ success: true });
-    response.cookies.set(cookieName, "", { ...cookieOptions(), maxAge: 0 });
-    return response;
+    // Only participant-token responses replace the grant cookie. An older
+    // delayed end response must not erase the cookie for a newer call.
+    return json({ success: true });
   } catch {
-    return json(
-      {
-        error: "تعذر الاتصال بالمساعد الصوتي. أعد المحاولة، أو تابع بالكتابة.",
-      },
-      502,
-    );
+    return json({ error: "تعذر الاتصال بالمساعد الصوتي. أعد المحاولة، أو تابع بالكتابة." }, 502);
   }
 }
