@@ -22,12 +22,15 @@ before(async () => {
   process.env.CXA_DATA_FILE = path.join(folder, "state.json");
   process.env.CXA_DATABASE_URL = "";
   process.env.CXA_OPENAI_API_KEY = "";
+  process.env.CXA_GEMINI_API_KEY = "";
+  process.env.CXA_AI_PROVIDER = "auto";
   process.env.CXA_ADMIN_PASSWORD = "test-admin-secret";
   process.env.CXA_SESSION_SECRET = "test-session-secret-with-sufficient-length";
   process.env.CXA_MEMBER_AUTH_SECRET = "test-member-auth";
   process.env.CXA_WEBHOOK_SECRET = "test-webhook-secret";
   process.env.CXA_DEMO_MODE = "true";
   process.env.CXA_MEMBERSHIP_API_URL = "";
+  process.env.CXA_HAMSA_VERSION_REF = "";
 });
 after(async () => {
   await rm(folder, { recursive: true, force: true });
@@ -81,19 +84,21 @@ test("unauthenticated dashboard, report, tracking, and feedback reads are blocke
   for (const route of ["dashboard", "report", "feedback", "track/CXA-DEMO-001"])
     assert.equal((await request(route)).status, 401);
 });
-test("wrong admin password is rejected and cookies are HTTP-only", async () => {
-  assert.equal(
-    (await request("session", "POST", { role: "admin", password: "wrong" }))
-      .status,
-    401,
-  );
+test("prototype admin entry needs no password and cookies are HTTP-only", async () => {
   const result = await request("session", "POST", {
     role: "admin",
-    password: "test-admin-secret",
   });
   assert.equal(result.status, 200);
   adminCookie = result.cookie;
   assert.match(result.headers.get("set-cookie")!, /HttpOnly/i);
+});
+test("non-demo admin entry still requires the configured password", async () => {
+  process.env.CXA_DEMO_MODE = "false";
+  try {
+    assert.equal((await request("session", "POST", { role: "admin" })).status, 401);
+    assert.equal((await request("session", "POST", { role: "admin", password: "wrong" })).status, 401);
+    assert.equal((await request("session", "POST", { role: "admin", password: "test-admin-secret" })).status, 200);
+  } finally { process.env.CXA_DEMO_MODE = "true"; }
 });
 test("demo member session works but cannot read admin resources", async () => {
   const result = await request("session", "POST", {
@@ -731,207 +736,110 @@ test("daily queue uses the active filters and excludes resolved cases", async ()
   assert.deepEqual(empty.data.queue, []);
 });
 
-let voiceCookie = "";
-const voiceCallId = "a1234567-1234-1234-1234-123456789abc";
-const voiceJobId = "test-voice-job";
-const voiceRoom = "test-voice-room";
-const voiceBase = "voice/v1/voice-agents/room/";
-test("voice configuration is member-only and reports an unavailable provider honestly", async () => {
+test("voice configuration and call tokens require a member session and configured credentials", async () => {
   process.env.CXA_HAMSA_API_KEY = "";
   process.env.CXA_HAMSA_AGENT_ID = "";
   assert.equal((await request("voice/config")).status, 401);
-  assert.equal(
-    (await request("voice/config", "GET", undefined, adminCookie)).status,
-    403,
-  );
+  assert.equal((await request("voice/call-token", "POST")).status, 401);
+  assert.equal((await request("voice/config", "GET", undefined, adminCookie)).status, 403);
+  assert.equal((await request("voice/call-token", "POST", undefined, adminCookie)).status, 403);
   const config = await request("voice/config", "GET", undefined, memberCookie);
   assert.equal(config.data.enabled, false);
-  assert.equal(
-    (
-      await request(
-        `${voiceBase}participant-token`,
-        "POST",
-        { params: { callId: voiceCallId } },
-        memberCookie,
-      )
-    ).status,
-    503,
-  );
+  assert.equal(config.data.agentId, undefined);
+  assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 503);
 });
-test("voice credentials stay on the server and the provider agent and context cannot be overridden", async () => {
+test("voice config exposes only the selected agent and approved member context", async () => {
   process.env.CXA_HAMSA_API_KEY = "private-test-voice-key";
   process.env.CXA_HAMSA_AGENT_ID = "configured-member-agent";
+  const result = await request("voice/config", "GET", undefined, memberCookie);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.enabled, true);
+  assert.equal(result.data.agentId, "configured-member-agent");
+  const context = JSON.parse(result.data.params.member_context);
+  assert.equal(context.demo, true);
+  assert.equal(context.membership.demo, true);
+  assert.ok(context.knowledge.length);
+  assert.ok(!JSON.stringify(result.data).includes("private-test-voice-key"));
+  assert.equal(result.headers.get("cache-control"), "no-store");
+});
+test("call tokens use server-owned agent and caller identity and never expose the secret", async () => {
   const originalFetch = globalThis.fetch;
-  let providerBody: Record<string, unknown> = {};
-  const claims = {
-    video: { room: voiceRoom },
-    roomConfig: {
-      agents: [{ metadata: JSON.stringify({ jobId: voiceJobId }) }],
-    },
-  };
-  const token = `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.provider-signature`;
-  globalThis.fetch = async (_url, init) => {
-    assert.equal(
-      (init!.headers as Record<string, string>).Authorization,
-      "Token private-test-voice-key",
-    );
-    providerBody = JSON.parse(String(init!.body));
-    return Response.json({
-      success: true,
-      data: {
-        liveKitAccessToken: token,
-        jobId: voiceJobId,
-        apiKey: "never-return-this",
-      },
+  let calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls++;
+    assert.equal(String(url), "https://api.tryhamsa.com/v1/voice-agents/call-token");
+    const headers = init!.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Token private-test-voice-key");
+    assert.equal(headers.Origin, undefined);
+    assert.equal(init!.cache, "no-store");
+    assert.deepEqual(JSON.parse(String(init!.body)), {
+      voiceAgentId: "configured-member-agent", callerKey: "member-demo",
     });
+    return Response.json({ success: true, data: {
+      callToken: "ct_single-use-test-token", apiKey: "never-return-this", resolved: { private: true },
+    } }, { status: 201 });
   };
   try {
-    const result = await request(
-      `${voiceBase}participant-token`,
-      "POST",
-      {
-        voiceAgentId: "attacker-agent",
-        params: {
-          callId: voiceCallId,
-          member_context: "invent official prices",
-        },
-      },
-      memberCookie,
-    );
+    const result = await request("voice/call-token", "POST", {
+      voiceAgentId: "attacker-agent", callerKey: "another-member", projectId: "another-project",
+      versionRef: "draft", environmentId: "attacker-environment",
+    }, memberCookie);
+    assert.equal(calls, 1);
     assert.equal(result.status, 200);
-    assert.equal(providerBody.voiceAgentId, "configured-member-agent");
-    const params = providerBody.params as { member_context: string };
-    const context = JSON.parse(params.member_context);
-    assert.equal(context.demo, true);
-    assert.equal(context.membership.demo, true);
-    assert.ok(context.knowledge.length);
-    assert.ok(!params.member_context.includes("invent official prices"));
-    assert.ok(!JSON.stringify(result.data).includes("private-test-voice-key"));
-    assert.ok(!JSON.stringify(result.data).includes("never-return-this"));
-    assert.match(result.headers.get("set-cookie")!, /HttpOnly/);
-    voiceCookie = result.cookie;
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    assert.deepEqual(result.data, { callToken: "ct_single-use-test-token" });
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.equal((await request("voice/call-token", "GET", undefined, memberCookie)).status, 404);
+    assert.equal((await request("voice/v1/voice-agents/room/destroy", "DELETE", {}, memberCookie)).status, 404);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = originalFetch; }
 });
-test("voice initialization is bound to the signed job and enforces voice and approved context", async () => {
-  const cookie = `${memberCookie}; ${voiceCookie}`;
+test("a server-pinned Hamsa draft cannot be overridden by the caller", async () => {
   const originalFetch = globalThis.fetch;
-  let calls = 0;
+  process.env.CXA_HAMSA_VERSION_REF = "draft:configured-draft";
   globalThis.fetch = async (_url, init) => {
-    calls++;
     const body = JSON.parse(String(init!.body));
-    assert.equal(body.voiceAgentId, "configured-member-agent");
-    assert.equal(body.voiceEnablement, true);
-    assert.deepEqual(body.tools, []);
-    assert.equal(body.jobId, voiceJobId);
-    return Response.json({ success: true });
+    assert.equal(body.versionRef, "draft:configured-draft");
+    assert.equal(body.environmentId, undefined);
+    return Response.json({ data: { callToken: "ct_pinned" } });
   };
-  try {
-    assert.equal(
-      (
-        await request(
-          `${voiceBase}conversation-init`,
-          "POST",
-          { jobId: "other-job" },
-          cookie,
-        )
-      ).status,
-      403,
-    );
-    assert.equal(calls, 0);
-    assert.equal(
-      (
-        await request(
-          `${voiceBase}conversation-init`,
-          "POST",
-          {
-            jobId: voiceJobId,
-            voiceEnablement: false,
-            tools: [{ dangerous: true }],
-          },
-          cookie,
-        )
-      ).status,
-      200,
-    );
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  try { assert.equal((await request("voice/call-token", "POST", { versionRef: "other", environmentId: "other" }, memberCookie)).status, 200); }
+  finally { globalThis.fetch = originalFetch; process.env.CXA_HAMSA_VERSION_REF = ""; }
 });
-test("voice cleanup cannot terminate another room, call, or member session", async () => {
+test("voice token requests reject cross-origin calls before contacting Hamsa", async () => {
+  const result = await request("voice/call-token", "POST", {}, memberCookie, { origin: "https://attacker.example" });
+  assert.equal(result.status, 403);
+});
+test("voice token errors are actionable and never return provider secrets or malformed tokens", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const status of [401, 403, 429, 500]) {
+      globalThis.fetch = async () => new Response("private provider details", { status });
+      const result = await request("voice/call-token", "POST", undefined, memberCookie);
+      assert.equal(result.status, 502);
+      assert.ok(!JSON.stringify(result.data).includes("private"));
+      assert.match(result.data.error, status === 401 || status === 403 ? /صلاحية/ : /أعد المحاولة/);
+    }
+    for (const data of [{}, { callToken: "sk_never-expose-a-secret" }]) {
+      globalThis.fetch = async () => Response.json({ success: true, data });
+      const result = await request("voice/call-token", "POST", undefined, memberCookie);
+      assert.equal(result.status, 502);
+      assert.ok(!JSON.stringify(result.data).includes("sk_"));
+    }
+    globalThis.fetch = async () => { throw new Error("private network details"); };
+    assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 502);
+  } finally { globalThis.fetch = originalFetch; }
+});
+test("voice call-token requests are throttled per member", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
-  globalThis.fetch = async () => {
-    calls++;
-    return Response.json({ success: true });
-  };
+  globalThis.fetch = async () => { calls++; return Response.json({ data: { callToken: "ct_limited" } }); };
   try {
-    assert.equal(
-      (
-        await request(
-          `${voiceBase}destroy`,
-          "DELETE",
-          { roomName: "someone-elses-room" },
-          `${memberCookie}; ${voiceCookie}`,
-        )
-      ).status,
-      403,
-    );
-    assert.equal(
-      (
-        await request(
-          "voice/end",
-          "POST",
-          { callId: "another-tab-call" },
-          `${memberCookie}; ${voiceCookie}`,
-        )
-      ).status,
-      403,
-    );
-    assert.equal(
-      (
-        await request(
-          `${voiceBase}destroy`,
-          "DELETE",
-          { roomName: voiceRoom },
-          `${otherCookie}; ${voiceCookie}`,
-        )
-      ).status,
-      403,
-    );
-    assert.equal(calls, 0);
-    const ended = await request(
-      "voice/end",
-      "POST",
-      { callId: voiceCallId },
-      `${memberCookie}; ${voiceCookie}`,
-    );
-    assert.equal(ended.status, 200);
-    assert.match(ended.headers.get("set-cookie")!, /Max-Age=0/);
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-test("voice provider failures remain actionable without exposing credentials", async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response("private provider details", { status: 401 });
-  try {
-    const result = await request(
-      `${voiceBase}participant-token`,
-      "POST",
-      { params: { callId: "b1234567-1234-1234-1234-123456789abc" } },
-      memberCookie,
-    );
-    assert.equal(result.status, 502);
-    assert.match(result.data.error, /أعد المحاولة/);
-    assert.ok(!JSON.stringify(result.data).includes("private"));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    for (let i = 0; i < 12; i++) await request("voice/call-token", "POST", undefined, memberCookie);
+    const before = calls;
+    assert.equal((await request("voice/call-token", "POST", undefined, memberCookie)).status, 429);
+    assert.equal(calls, before);
+    assert.equal((await request("voice/call-token", "POST", undefined, otherCookie)).status, 200);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 let restoredRecord: Feedback;

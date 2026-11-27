@@ -2,6 +2,8 @@
 import { FormEvent, useState } from "react";
 import { Feedback, services } from "../../domain/types";
 import { api, send } from "../../services/cxa/client";
+import { useVoiceFormTarget } from "./VoiceForms";
+import { supportVoiceFields } from "../../services/cxa/voice-form";
 import { Icon, Notice } from "./Shared";
 export default function SubmissionForm({
   onSubmitted,
@@ -14,6 +16,8 @@ export default function SubmissionForm({
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [draft, setDraft] = useState({ fullName: "", phone: "", text: "", service: "membership", city: "", district: "", neighborhood: "" });
+  const voice = useVoiceFormTarget({ label: "ملاحظة للفريق", formType: "support", fields: supportVoiceFields, values: draft, enabled: !busy, apply: values => setDraft(previous => ({ ...previous,...values })) });
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -54,12 +58,12 @@ export default function SubmissionForm({
         <p>اكتب ما حدث، وحدد الخدمة ليصل الطلب إلى الفريق المناسب.</p>
       </div>
       {error && <Notice error>{error}</Notice>}
-      <form onSubmit={submit}>
+      <form ref={voice.formRef} onSubmit={submit} onFocusCapture={voice.focus}>{voice.button}{voice.status}
         <div className="restore-form-row">
           <label>
             الاسم
             <input
-              name="fullName"
+              {...voice.fieldProps("fullName")} value={draft.fullName} onChange={e => setDraft(previous => ({ ...previous, fullName: e.target.value }))}
               minLength={2}
               maxLength={120}
               placeholder="اسمك أو اسم تجريبي"
@@ -70,7 +74,7 @@ export default function SubmissionForm({
           <label>
             رقم التواصل (اختياري)
             <input
-              name="phone"
+              {...voice.fieldProps("phone")} value={draft.phone} onChange={e => setDraft(previous => ({ ...previous, phone: e.target.value }))}
               type="tel"
               maxLength={25}
               autoComplete="tel"
@@ -81,7 +85,7 @@ export default function SubmissionForm({
         </div>
         <label>
           الخدمة
-          <select name="service">
+          <select {...voice.fieldProps("service")} value={draft.service} onChange={e => setDraft(previous => ({ ...previous, service: e.target.value }))}>
             {Object.entries(services).map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -92,7 +96,7 @@ export default function SubmissionForm({
         <label>
           وصف الملاحظة
           <textarea
-            name="text"
+            {...voice.fieldProps("text")} value={draft.text} onChange={e => setDraft(previous => ({ ...previous, text: e.target.value }))}
             minLength={5}
             maxLength={8000}
             rows={6}
@@ -105,16 +109,16 @@ export default function SubmissionForm({
           <div className="restore-form-row">
             <label>
               المدينة
-              <input name="city" maxLength={120} />
+              <input {...voice.fieldProps("city")} value={draft.city} onChange={e => setDraft(previous => ({ ...previous, city: e.target.value }))} maxLength={120} />
             </label>
             <label>
               المنطقة / المحافظة
-              <input name="district" maxLength={120} />
+              <input {...voice.fieldProps("district")} value={draft.district} onChange={e => setDraft(previous => ({ ...previous, district: e.target.value }))} maxLength={120} />
             </label>
           </div>
           <label>
             الحي / الموقع
-            <input name="neighborhood" maxLength={120} />
+            <input {...voice.fieldProps("neighborhood")} value={draft.neighborhood} onChange={e => setDraft(previous => ({ ...previous, neighborhood: e.target.value }))} maxLength={120} />
           </label>
         </details>
         <div className="cxa-row spread">

@@ -160,11 +160,12 @@ async function handle(
       let issuedSession: ReturnType<typeof setSession> | null = null;
       if (body.role === "admin") {
         const password = process.env.CXA_ADMIN_PASSWORD;
-        if (!password) fail(503, "يلزم إعداد كلمة مرور الإدارة.");
+        if (!demoEnabled() && !password) fail(503, "يلزم إعداد كلمة مرور الإدارة.");
         if (
+          !demoEnabled() && (
           typeof body.password !== "string" ||
           !safeEqual(password!, body.password as string)
-        )
+        ))
           fail(401, "كلمة المرور غير صحيحة.");
         issuedSession = setSession(response, { role: "admin", demo: demoEnabled() });
       } else if (
@@ -377,7 +378,7 @@ async function handle(
       const analysis = analyzeRules(question);
       const state = await readState();
       const base = answerFromKnowledge(question, analysis, state.knowledge, session!.demo);
-      const { answer, agent } = await runMemberAgent(text, session!, base, parseAgentHistory(body.history));
+      const { answer, agent } = await runMemberAgent(text, session!, base, parseAgentHistory(body.history), body.formType === "support" || body.formType === "membership" ? body.formType : undefined);
       const questionId = randomUUID();
       await transaction(current => { current.questions.push({
         id: questionId, memberId: session!.memberId!, demo: session!.demo, text,

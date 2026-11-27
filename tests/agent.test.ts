@@ -14,7 +14,7 @@ const env = { ...process.env }, originalFetch = globalThis.fetch;
 let folder: string, member = "", other = "", staff = "";
 before(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "cxa-agent-"));
-  Object.assign(process.env, { CXA_DATA_FILE: path.join(folder, "state.json"), CXA_DATABASE_URL: "", CXA_OPENAI_API_KEY: "", CXA_DEMO_MODE: "true", CXA_ADMIN_PASSWORD: "agent-test-admin", CXA_SESSION_SECRET: "agent-isolated-tests-secret" });
+  Object.assign(process.env, { CXA_DATA_FILE: path.join(folder, "state.json"), CXA_DATABASE_URL: "", CXA_OPENAI_API_KEY: "", CXA_GEMINI_API_KEY: "", CXA_AI_PROVIDER: "auto", CXA_DEMO_MODE: "true", CXA_ADMIN_PASSWORD: "agent-test-admin", CXA_SESSION_SECRET: "agent-isolated-tests-secret" });
   member = (await call("session", "POST", { role: "member", demo: true }, "")).cookie;
   staff = (await call("session", "POST", { role: "admin", password: "agent-test-admin" }, "")).cookie;
   const response = NextResponse.json({}); setSession(response, { role: "member", memberId: "other-member", demo: true });
@@ -55,6 +55,22 @@ test("an application question prepares a draft without submitting anything", asy
   assert.equal(after.applications.length, before.applications.length);
   assert.equal(after.feedback.length, before.feedback.length);
 });
+test("the active support form gives service categories even after discussing memberships", async () => {
+  const before = await readState();
+  const response = await call("assistant", "POST", {
+    text: "ما خيارات الخدمة؟", formType: "support",
+    history: [{ role: "user", content: "ما أنواع العضوية؟" }, { role: "assistant", content: "طالب ومهنية ومؤسسية" }],
+  });
+  assert.equal(response.status,200);
+  assert.match(response.data.answer.text,/الفعاليات/);
+  assert.match(response.data.answer.text,/الخدمات والمزايا/);
+  assert.ok(!response.data.answer.text.includes("المهنية"));
+  assert.deepEqual(response.data.agent.steps.map((step: {tool:string})=>step.tool),["get_support_services"]);
+  assert.deepEqual(response.data.agent.actions,[]);
+  const after = await readState();
+  assert.equal(after.agentActions.length,before.agentActions.length);
+});
+
 test("ordinary information questions offer help without creating an application or ticket", async () => {
   const before = await readState();
   const result = await call("assistant", "POST", { text: "كم رسوم عضوية الطالب؟" });
@@ -203,6 +219,50 @@ test("provider failures fall back transparently and never execute a write tool",
     assert.match(response.data.agent.notice, /تعذر الاتصال/); assert.equal(response.data.agent.actions[0].status, "draft");
     assert.equal((await readState()).applications.length, before.applications.length);
   } finally { process.env.CXA_OPENAI_API_KEY = ""; globalThis.fetch = originalFetch; }
+});
+test("Gemini runs Arabic and English tool-driven turns and prepares drafts without submitting", async () => {
+  process.env.CXA_AI_PROVIDER = "gemini";
+  process.env.CXA_GEMINI_API_KEY = "test-gemini-key";
+  process.env.CXA_OPENAI_API_KEY = "unused-openai-key";
+  try {
+    for (const text of ["Please apply for student membership with student@example.test", "جهز طلب عضوية طالب student@example.test"]) {
+      let count = 0;
+      const bodies: { messages: unknown[]; tools: { function: { name: string } }[] }[] = [];
+      globalThis.fetch = (async (url, init) => {
+        assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+        const body = JSON.parse(String(init?.body)); bodies.push(body); count++;
+        return Response.json({ choices: [{ finish_reason: count === 1 ? "tool_calls" : "stop", message: count === 1
+          ? { role: "assistant", content: null, tool_calls: [{ id: "prepare-student", type: "function", function: { name: "prepare_membership_application", arguments: JSON.stringify({ plan: "student", kind: "new", email: "student@example.test", fullName: null, membershipNumber: null }) }, extra_content: { google: { thought_signature: "keep-me" } } }] }
+          : { role: "assistant", content: text.startsWith("Please") ? "Your student draft is ready. Review it before submitting." : "جهزت مسودة الطالب. راجعها قبل الإرسال." } }] });
+      }) as typeof fetch;
+      const before = await readState();
+      const response = await call("assistant", "POST", { text });
+      assert.equal(response.status, 200); assert.equal(response.data.agent.mode, "ai");
+      assert.equal(response.data.agent.actions[0].payload.plan, "student");
+      assert.equal(response.data.agent.actions[0].payload.email, "student@example.test");
+      assert.equal(response.data.agent.actions[0].status, "draft");
+      assert.equal((await readState()).applications.length, before.applications.length);
+      assert.ok(bodies[1].messages.some(m => (m as { tool_call_id?: string }).tool_call_id === "prepare-student"));
+      assert.equal(bodies[0].tools.some(t => /confirm|submit|activate/.test(t.function.name)), false);
+      assert.match(response.data.answer.text, text.startsWith("Please") ? /Review/ : /راجعها/);
+    }
+  } finally { process.env.CXA_AI_PROVIDER = "auto"; process.env.CXA_GEMINI_API_KEY = ""; process.env.CXA_OPENAI_API_KEY = ""; globalThis.fetch = originalFetch; }
+});
+test("a Gemini quota error falls back to guided actions without sending data to OpenAI", async () => {
+  process.env.CXA_AI_PROVIDER = "gemini";
+  process.env.CXA_GEMINI_API_KEY = "test-gemini-key";
+  process.env.CXA_OPENAI_API_KEY = "unused-openai-key";
+  let count = 0;
+  globalThis.fetch = (async url => {
+    assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"); count++;
+    return Response.json({ error: { message: "quota exceeded" } }, { status: 429 });
+  }) as typeof fetch;
+  try {
+    const response = await call("assistant", "POST", { text: "جهز لي طلب عضوية طالب" });
+    assert.equal(response.status, 200); assert.equal(response.data.agent.mode, "guided");
+    assert.match(response.data.agent.notice, /تعذر الاتصال/); assert.equal(count, 1);
+    assert.equal(response.data.agent.actions[0].status, "draft");
+  } finally { process.env.CXA_AI_PROVIDER = "auto"; process.env.CXA_GEMINI_API_KEY = ""; process.env.CXA_OPENAI_API_KEY = ""; globalThis.fetch = originalFetch; }
 });
 test("old local stores gain the draft collection without losing records", async () => {
   const state = await readState(); const count = state.feedback.length;

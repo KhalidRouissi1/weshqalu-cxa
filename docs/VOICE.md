@@ -1,27 +1,34 @@
-# Live voice restored
+# Member voice calls
 
-The member home includes **تحدّث مع وشقالوا** and a microphone beside the composer. Opening the voice view does not start recording. **بدء المكالمة** requests microphone permission and starts a real Hamsa WebRTC conversation, with live member/assistant transcript, speaking/listening states, pause/resume, end/cancel, and a five-minute limit. Leaving the view ends the call.
-
-After ending, members can explicitly send the discussion for staff follow-up. Questions and calls do not automatically create tickets. The transcript is retained in the current member view until another call begins; only explicit follow-up persists it in the app's request store. Hamsa processes the audio and may retain call records according to its account configuration.
+The member voice view uses Hamsa Web SDK 0.7.0. Opening it does not record audio. Starting a call requests microphone permission, shows the live transcript, and provides pause, resume and end controls. The app ends calls after five minutes and when leaving the voice view.
 
 ## Configuration
 
-Set `CXA_HAMSA_API_KEY` and `CXA_HAMSA_AGENT_ID` on the server alongside `CXA_SESSION_SECRET`. The local demo is configured using the existing Hamsa account and a **new, separate association demo agent**; the Tabuk agent remains unchanged. The agent prompt is in `voice/agent-prompt.txt`.
+Set `CXA_HAMSA_API_KEY` (a server secret key), `CXA_HAMSA_AGENT_ID`, and `CXA_SESSION_SECRET` in the server environment. No Hamsa key belongs in a `NEXT_PUBLIC_` variable. Use Limited access with the Calls only preset and restrict the key to the selected agent. `agents:call` is the permission required for call-token creation. A project ID is unnecessary because the key identifies its project.
 
-Each call receives approved knowledge and authenticated membership status through `member_context`. The voice agent is instructed to identify demo information, avoid unverified policies/deadlines, and direct the member to the on-screen follow-up button. It cannot itself create tickets or modify membership. Generative voice answers still require human review of prompt adherence before production use.
+The server calls `POST https://api.tryhamsa.com/v1/voice-agents/call-token` with its secret, the configured agent ID and the authenticated member ID as `callerKey`. The browser receives only a single-use `ct_` token, valid for about 30 seconds, and passes it to the SDK through a callback at call start. The SDK manages its room and call lifecycle using the scoped call credentials. Without a version or environment override, Hamsa runs what production serves for that agent.
 
-The SDK uses a same-origin authenticated server proxy. The real API key never goes to the client. Provider tokens are limited to their room, and signed HTTP-only grants bind initialization/termination to the member, call, job, and room. Client-supplied agent selection, context, and tools are ignored. Calls have per-member process-local throttles; deployments need gateway-level limits.
+Application routes:
 
-SDK endpoints exposed through `/api/cxa/voice`:
+- `GET /api/cxa/voice/config`: member-only availability, agent ID and approved knowledge/membership context. No credentials.
+- `POST /api/cxa/voice/call-token`: member-only, same-origin and throttled. Client agent, caller, project and version overrides are ignored. Responses are not cached.
 
-- `GET /config`: configuration availability only; no credentials.
-- `POST /v1/voice-agents/room/participant-token`: member-only room grant with application-generated call ID.
-- `POST /v1/voice-agents/room/conversation-init`: only the granted job, with server-owned context and voice enabled.
-- `DELETE /v1/voice-agents/room/destroy`: only the granted room.
-- `POST /end`: cleanup scoped to the granted call ID.
+The previous room proxy endpoints are retired. Hamsa processes audio and may retain call records according to the account settings. The live transcript remains in the current member view; staff follow-up is submitted only when the member explicitly requests it. Voice form-filling tools are a separate application integration and are not enabled by API key permissions alone.
 
 ## Verification
 
-69 automated tests pass, including provider failure, member authorization, hidden credentials, context isolation, job/room/call ownership, cleanup, and streaming transcript merging. Provider requests in these tests are mocked. The configured dedicated agent was created using the provider's management API. A real provider smoke check returned HTTP 200 for participant-token creation, conversation initialization, and room cleanup using synthetic context and no microphone connection; see `voice-provider-check.json`. Browser checks verify the visible voice entry and ready screen; a live microphone conversation must be tested by the user after granting microphone permission. No claim of acoustic end-to-end validation is made.
+Automated tests mock Hamsa to verify authorization, fixed agent and member identity, hidden server credentials, malformed tokens, provider failures, throttling and transcript merging. A real server-side smoke check on 2026-11-27 returned HTTP 201 with a call token for the configured agent. This check did not start a microphone call. A live conversation still requires testing in the user's browser with microphone permission.
 
-References: [Hamsa SDK](https://docs.tryhamsa.com/developers/sdks/voice-agents-web-sdk), [agent API](https://docs.tryhamsa.com/api-reference/endpoint/create-voice-agent-v2). SDK proxy payloads follow the installed package's version 0.5.2 source and types. The provider currently accepts `STATIC` for the fixed greeting, despite an older API example showing `TEXT`.
+References: [Start calls](https://docs.tryhamsa.com/developers/sdks/web-sdk/start-calls), [Create call token](https://docs.tryhamsa.com/api-reference/endpoint/create-call-token).
+
+## Forms stay visible during voice assistance
+
+Voice opens a compact toolbar alongside the current page. Membership application forms, assistant drafts, and manual support forms register their currently editable fields with the voice controller. The caller can dictate a labeled value or focus a field. Updates use React form state, highlight changed fields, and retain manual editing and selected documents. Read-only references, files and submit controls are never exposed as editable voice fields. Changing pages keeps the call alive and changes the active form; reviewed, submitted, cancelled or unmounted forms are removed from voice targeting.
+
+The selected Hamsa agent has two page tools: `get_current_form` and `fill_form_field`. Its backed-up draft is instructed to stay on the current page, ask one field at a time, and let the caller review and submit themselves. Server-only `CXA_HAMSA_VERSION_REF` can pin calls to that draft or a published version. Local `.data/backups/` contains private agent snapshots and the created tool IDs. `scripts/configure-hamsa-forms.mjs` prepares the selected draft without publishing or changing other agents.
+
+The configured draft expires after seven days unless published or refreshed in Hamsa. Publish the reviewed draft through Hamsa before using this setup beyond that period, then remove the draft pin or replace it with the published version ID.
+
+## Voice navigation
+
+The `open_member_page` page tool understands task intent through the Hamsa agent and opens only one of six allowed destinations: new membership, renewal, membership comparison, a support form, requests, or general assistance. The voice toolbar stays mounted across navigation. The tool waits for the selected form to register and returns its current fields; the agent then reads and fills that form using caller-supplied details. Arbitrary URLs, administration, submission, payments and approval are not navigation destinations. Informational questions do not navigate automatically.

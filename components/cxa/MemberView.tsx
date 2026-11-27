@@ -12,11 +12,14 @@ import { Brand, Icon, Notice, date } from "./Shared";
 import SubmissionForm from "./SubmissionForm";
 import dynamic from "next/dynamic";
 const MemberVoicePanel = dynamic(() => import("./MemberVoicePanel"), { loading: () => <p role="status">جارٍ فتح المحادثة الصوتية…</p> });
+import type { VoiceDestination } from "../../services/cxa/voice-navigation";
 import type { VoiceLine } from "../../services/cxa/voice-transcript";
 const MembershipJourney = dynamic(() => import("./MembershipJourney"), { loading: () => <p role="status">جارٍ فتح رحلة العضوية…</p> });
 import type { AgentAction, AgentResult, AgentRun } from "../../domain/agent";
 import type { ApplicationSummary } from "../../domain/membership";
 const AgentActionCard = dynamic(() => import("./AgentActionCard"), { loading: () => <p role="status">جارٍ فتح مسودة الطلب…</p> });
+import { VoiceFormsProvider } from "./VoiceForms";
+import AnswerMarkdown from "./AnswerMarkdown";
 import SourceDialog from "./SourceDialog";
 
 type Membership = {
@@ -62,9 +65,22 @@ export default function MemberView({
   agentMode: "ai" | "guided";
 }) {
   const [journeyRecord, setJourneyRecord] = useState<ApplicationSummary>();
+  const [journeyStep, setJourneyStep] = useState<"choose" | "apply">("choose");
+  const [journeyKind, setJourneyKind] = useState<"new" | "renewal">("new");
+  const navigateByVoice = (destination: VoiceDestination) => {
+    if (destination.startsWith("membership_")) {
+      setJourneyRecord(undefined);
+      setJourneyStep(destination === "membership_choose" ? "choose" : "apply");
+      setJourneyKind(destination === "membership_renewal" ? "renewal" : "new");
+      setView("membership");
+    } else if (destination === "support_form") setView("submission");
+    else if (destination === "my_requests") { setSelected(null); setView("requests"); }
+    else setView("conversation");
+  };
   const [lookup, setLookup] = useState("");
   const [copiedRef, setCopiedRef] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [activeFormType, setActiveFormType] = useState<"membership" | "support" | null>(null);
   const [voiceLines, setVoiceLines] = useState<VoiceLine[]>([]);
   const [view, setView] = useState<"conversation" | "requests" | "submission" | "membership">(
     "conversation",
@@ -194,7 +210,7 @@ export default function MemberView({
         const history = turns.slice(-3).flatMap(t => [{ role: "user", content: t.question.slice(0, 1000) }, ...(t.answer ? [{ role: "assistant", content: t.answer.text.slice(0, 1000) }] : [])]);
         const result = await api<{ answer: Answer; analysis: Analysis; questionId: string; agent: AgentRun }>(
           "assistant",
-          send({ text: question, context, history }),
+          send({ text: question, context, history, formType: activeFormType }),
         );
         const membership: Membership | undefined = result.agent.membership;
         setTurns((previous) =>
@@ -320,6 +336,7 @@ export default function MemberView({
     </div>
   );
   return (
+    <VoiceFormsProvider enabled={voiceEnabled} onOpen={() => setVoiceOpen(true)} onFormTypeChange={setActiveFormType} onNavigate={navigateByVoice}>
     <div className="member-app">
       <header className="member-topbar">
         <Brand />
@@ -370,7 +387,7 @@ export default function MemberView({
               <Icon name="journey" />
               طلباتي {requestsLoaded && <span>{total}</span>}
             </button>
-            <button className={view === "membership" ? "active" : ""} aria-current={view === "membership" ? "page" : undefined} onClick={() => { setJourneyRecord(undefined); setView("membership"); }}><Icon name="book" />رحلة العضوية</button>
+            <button className={view === "membership" ? "active" : ""} aria-current={view === "membership" ? "page" : undefined} onClick={() => { setJourneyRecord(undefined); setJourneyStep("choose"); setJourneyKind("new"); setView("membership"); }}><Icon name="book" />رحلة العضوية</button>
             <button
               className={view === "submission" ? "active" : ""}
               aria-current={view === "submission" ? "page" : undefined}
@@ -398,7 +415,11 @@ export default function MemberView({
         <main
           className={`member-workspace ${turns.length ? "has-conversation" : ""}`}
         >
-          {view === "membership" ? <MembershipJourney initialRecord={journeyRecord} demo={session.demo} onBack={() => { setView("conversation"); window.scrollTo({ top: 0, behavior: "instant" }); }} /> : view === "submission" ? (
+          {voiceOpen && <MemberVoicePanel
+            lines={voiceLines} onLines={setVoiceLines} demo={session.demo}
+            onClose={() => setVoiceOpen(false)}
+          />}
+          {view === "membership" ? <MembershipJourney key={journeyRecord?.reference || `${journeyStep}:${journeyKind}`} initialStep={journeyStep} initialKind={journeyKind} initialRecord={journeyRecord} demo={session.demo} onBack={() => { setView("conversation"); window.scrollTo({ top: 0, behavior: "instant" }); }} /> : view === "submission" ? (
             <SubmissionForm
               demo={session.demo}
               onCancel={() => setView("conversation")}
@@ -410,25 +431,7 @@ export default function MemberView({
             />
           ) : view === "conversation" ? (
             <>
-              {voiceOpen ? (
-                <MemberVoicePanel
-                  lines={voiceLines}
-                  onLines={setVoiceLines}
-                  demo={session.demo}
-                  onClose={() => setVoiceOpen(false)}
-                  onRequest={async (question, context) => {
-                    const request = await api<Request>(
-                      "feedback",
-                      send({ text: question, context }),
-                    );
-                    setSelected(request);
-                    setRefresh((n) => n + 1);
-                    setVoiceOpen(false);
-                    setView("requests");
-                  }}
-                />
-              ) : (
-                <>
+              <>
                   {!turns.length ? (
                     <section className="member-welcome">
                       <span className="member-welcome-mark">
@@ -466,7 +469,7 @@ export default function MemberView({
                           <Icon name="arrow" size={16} />
                         </button>
                         <button
-                          onClick={() => setView("membership")}
+                          onClick={() => void ask("قارن لي أنواع العضوية ومتطلباتها هنا في المحادثة، واسألني ما تحتاج لمساعدتي أختار النوع المناسب.")}
                           disabled={busy}
                         >
                           <Icon name="journey" />
@@ -526,9 +529,7 @@ export default function MemberView({
                             </div>
                             {turn.answer && (
                               <>
-                                <p className="member-answer-text">
-                                  {turn.answer.text}
-                                </p>
+                                <AnswerMarkdown text={turn.answer.text} />
                                 {!!turn.answer.citations.length && (
                                   <details className="member-sources">
                                     <summary>
@@ -691,8 +692,7 @@ export default function MemberView({
                         : "قد تحتاج بعض الاستفسارات إلى مراجعة فريق الجمعية"}
                     </p>
                   </div>
-                </>
-              )}
+              </>
             </>
           ) : (
             <section className="member-requests">
@@ -967,5 +967,6 @@ export default function MemberView({
         <SourceDialog source={source} onClose={() => setSource(null)} />
       )}
     </div>
+    </VoiceFormsProvider>
   );
 }

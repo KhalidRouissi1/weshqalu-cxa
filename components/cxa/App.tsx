@@ -100,7 +100,7 @@ export default function CXAApp({
                 void login("admin");
               }}
             >
-              <label htmlFor="admin-password">كلمة مرور الإدارة</label>
+              {!demo && <><label htmlFor="admin-password">كلمة مرور الإدارة</label>
               <input
                 id="admin-password"
                 type="password"
@@ -108,7 +108,7 @@ export default function CXAApp({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-              />
+              /></>}
               <button className="cxa-button primary" disabled={busy}>
                 {busy ? "جارٍ التحقق…" : "دخول مساحة الإدارة"}
                 <Icon name="arrow" />
