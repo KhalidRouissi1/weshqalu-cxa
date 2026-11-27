@@ -84,19 +84,21 @@ test("unauthenticated dashboard, report, tracking, and feedback reads are blocke
   for (const route of ["dashboard", "report", "feedback", "track/CXA-DEMO-001"])
     assert.equal((await request(route)).status, 401);
 });
-test("wrong admin password is rejected and cookies are HTTP-only", async () => {
-  assert.equal(
-    (await request("session", "POST", { role: "admin", password: "wrong" }))
-      .status,
-    401,
-  );
+test("prototype admin entry needs no password and cookies are HTTP-only", async () => {
   const result = await request("session", "POST", {
     role: "admin",
-    password: "test-admin-secret",
   });
   assert.equal(result.status, 200);
   adminCookie = result.cookie;
   assert.match(result.headers.get("set-cookie")!, /HttpOnly/i);
+});
+test("non-demo admin entry still requires the configured password", async () => {
+  process.env.CXA_DEMO_MODE = "false";
+  try {
+    assert.equal((await request("session", "POST", { role: "admin" })).status, 401);
+    assert.equal((await request("session", "POST", { role: "admin", password: "wrong" })).status, 401);
+    assert.equal((await request("session", "POST", { role: "admin", password: "test-admin-secret" })).status, 200);
+  } finally { process.env.CXA_DEMO_MODE = "true"; }
 });
 test("demo member session works but cannot read admin resources", async () => {
   const result = await request("session", "POST", {

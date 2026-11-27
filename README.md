@@ -12,7 +12,7 @@ npm run dev
 
 Open http://localhost:3011 for the member experience, or http://localhost:3011/admin for administration.
 
-The prepared local `.env.local` contains demo-only admin password **`cxa-demo-2026`** and a generated session signing secret. On a fresh checkout, copy `.env.example` to `.env.local` and set your own password and signing secret. Never use the demo password in a shared deployment. The copied Tabuk credentials were archived in ignored `legacy/.env.tabuk.local`; active CXA code does not read them.
+With `CXA_DEMO_MODE=true`, the prototype admin entry uses a login button without a password. Non-demo deployments require `CXA_ADMIN_PASSWORD`. On a fresh checkout, copy `.env.example` to `.env.local` and configure a session signing secret. Text AI uses `CXA_AI_PROVIDER=openai`, `CXA_OPENAI_API_KEY`, and `CXA_OPENAI_MODEL=gpt-4.1-mini`; Hamsa remains the voice provider. The copied Tabuk credentials were archived in ignored `legacy/.env.tabuk.local`; active CXA code does not read them.
 
 From the containing workspace folder, `npm run setup` installs dependencies and configures the local demo; `npm run dev` starts this app. Both development and production use port **3011**. Setup preserves any existing `.env.local`.
 

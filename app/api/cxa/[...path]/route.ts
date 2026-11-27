@@ -160,11 +160,12 @@ async function handle(
       let issuedSession: ReturnType<typeof setSession> | null = null;
       if (body.role === "admin") {
         const password = process.env.CXA_ADMIN_PASSWORD;
-        if (!password) fail(503, "يلزم إعداد كلمة مرور الإدارة.");
+        if (!demoEnabled() && !password) fail(503, "يلزم إعداد كلمة مرور الإدارة.");
         if (
+          !demoEnabled() && (
           typeof body.password !== "string" ||
           !safeEqual(password!, body.password as string)
-        )
+        ))
           fail(401, "كلمة المرور غير صحيحة.");
         issuedSession = setSession(response, { role: "admin", demo: demoEnabled() });
       } else if (
