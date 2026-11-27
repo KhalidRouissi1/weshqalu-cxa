@@ -1,5 +1,5 @@
 # Active CXA endpoints
-
+  
 All endpoints are under `/api/cxa`. Cookies are signed and HTTP-only; reads are uncached. Mutations verify browser origin. All admin resources enforce authorization server-side.
 
 | Method | Path | Access |
