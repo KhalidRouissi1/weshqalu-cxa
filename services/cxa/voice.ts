@@ -1,7 +1,6 @@
 import { handleLegacyVoice } from "./voice-legacy";
 import { NextRequest, NextResponse } from "next/server";
 import { Session } from "../../domain/types";
-import { rateLimit } from "../../lib/cxa/auth";
 import { readState } from "../../lib/cxa/store";
 import { membershipStatus } from "./membership";
 
@@ -21,14 +20,14 @@ export async function handleVoice(
   const route = path.join("/");
   if (route.startsWith("v1/") || route === "end") return handleLegacyVoice(request, path, session);
   if (request.method === "GET" && route === "config") {
-    if (!enabled) return json({ enabled: false, provider: "hamsa", maxSeconds: 300 });
+    if (!enabled) return json({ enabled: false, provider: "hamsa", maxSeconds: null });
     const state = await readState();
     const membership = await membershipStatus(session, state).catch(() => ({
       status: null,
       note: "تعذر قراءة حالة العضوية.",
     }));
     return json({
-      enabled: true, provider: "hamsa", maxSeconds: 300, agentId, transport: key!.startsWith("sk_") ? "call_token" : "server_proxy",
+      enabled: true, provider: "hamsa", maxSeconds: null, agentId, transport: key!.startsWith("sk_") ? "call_token" : "server_proxy",
       params: { member_context: JSON.stringify({
         demo: session.demo, membership,
         knowledge: state.knowledge
@@ -42,8 +41,6 @@ export async function handleVoice(
     return json({ error: "خدمة المكالمة غير متاحة." }, 404);
   if (!enabled)
     return json({ error: "خدمة المكالمات غير مهيأة حاليًا. يمكنك متابعة المساعدة بالكتابة." }, 503);
-  if (!rateLimit(`voice-token:${session.memberId}`, 12))
-    return json({ error: "بدأت مكالمات كثيرة. حاول مجددًا بعد قليل." }, 429);
   try {
     // The key scopes the project. Never accept agent, version or caller overrides.
     const response = await fetch("https://api.tryhamsa.com/v1/voice-agents/call-token", {

@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./member-fonts.css";
 import "./globals.css";
 import "./experience.css";
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 export const metadata: Metadata = {
   title: "وشقالوا | صوت العضو",
   description:

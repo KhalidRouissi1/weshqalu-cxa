@@ -1,6 +1,6 @@
 # Member voice calls
 
-The member voice view uses Hamsa Web SDK 0.7.0. Opening it does not record audio. Starting a call requests microphone permission, shows the live transcript, and provides pause, resume and end controls. The app ends calls after five minutes and when leaving the voice view.
+The member voice view uses Hamsa Web SDK 0.7.0. Tapping either voice entry starts the call directly after microphone permission; no second start button is required. The expanded live transcript shows both speakers at a readable size, with pause, resume and end controls. Closing the voice panel ends the call. The app does not impose a call-count cap or a five-minute duration limit.
 
 ## Configuration
 
@@ -13,11 +13,11 @@ Application routes:
 - `GET /api/cxa/voice/config`: member-only availability, agent ID and approved knowledge/membership context. No credentials.
 - `POST /api/cxa/voice/call-token`: member-only, same-origin and throttled. Client agent, caller, project and version overrides are ignored. Responses are not cached.
 
-The previous room proxy endpoints are retired. Hamsa processes audio and may retain call records according to the account settings. The live transcript remains in the current member view; staff follow-up is submitted only when the member explicitly requests it. Voice form-filling tools are a separate application integration and are not enabled by API key permissions alone.
+Legacy keys use the authenticated room proxy; newer sk_ keys use server-minted call tokens. A fresh legacy call retires an owned stale room instead of returning a 409 from a leftover cookie. The client also ends its owned legacy room on end or close. Only a new token response replaces the grant cookie, so delayed cleanup responses cannot erase a newer call session. Hamsa processes audio and may retain call records according to the account settings. The live transcript remains in the current member view; staff follow-up is submitted only when the member explicitly requests it. Voice form-filling tools are a separate application integration and are not enabled by API key permissions alone.
 
 ## Verification
 
-Automated tests mock Hamsa to verify authorization, fixed agent and member identity, hidden server credentials, malformed tokens, provider failures, throttling and transcript merging. A real server-side smoke check on 2026-11-27 returned HTTP 201 with a call token for the configured agent. This check did not start a microphone call. A live conversation still requires testing in the user's browser with microphone permission.
+Automated tests mock Hamsa to verify authorization, fixed agent and member identity, hidden server credentials, malformed tokens, provider failures, repeated reconnects, stale-room replacement and transcript merging. A real server-side smoke check on 2026-11-27 returned HTTP 201 with a call token for the configured agent. This check did not start a microphone call. A live conversation still requires testing in the user's browser with microphone permission.
 
 References: [Start calls](https://docs.tryhamsa.com/developers/sdks/web-sdk/start-calls), [Create call token](https://docs.tryhamsa.com/api-reference/endpoint/create-call-token).
 
