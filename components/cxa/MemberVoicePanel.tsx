@@ -29,6 +29,11 @@ const labels: Record<Phase, string> = {
 function endCall(agent: HamsaVoiceAgent | null) {
   try { const ending = agent?.end(); void Promise.resolve(ending).catch(() => undefined); } catch { /* A dropped connection may already be closed. */ }
 }
+// Survives closing and reopening the panel while server cleanup is pending.
+let pendingCleanup: Promise<unknown> = Promise.resolve();
+const voiceError = (error: unknown) => /429|ConcurrencyLimitReached|concurrency limit|مشغول بمكالمة/i.test(String((error as Error)?.message || error))
+  ? "المساعد مشغول بمكالمة أخرى حاليًا. انتظر انتهاءها ثم أعد المحاولة، أو تابع بالكتابة."
+  : "تعذر إكمال المكالمة. أعد المحاولة أو تابع بالكتابة.";
 type VoiceConfig = { enabled: boolean; transport?: "server_proxy" | "call_token"; agentId?: string; params?: Record<string, unknown> };
 export default function MemberVoicePanel({
   lines,
@@ -51,14 +56,16 @@ export default function MemberVoicePanel({
   const revealForm = forms.reveal;
   useEffect(() => { revealForm(); }, [revealForm]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const activeMilliseconds = useRef(0);
   const agent = useRef<HamsaVoiceAgent | null>(null);
+  const paused = useRef(false);
   const currentLines = useRef(lines);
   const updateLines = useRef(onLines);
   updateLines.current = onLines;
   const generation = useRef(0);
   const autoStarted = useRef(false);
   const callId = useRef<string | null>(null);
-  const cleanup = useRef<Promise<unknown>>(Promise.resolve());
+  const starting = useRef<Promise<void> | null>(null);
   const voiceConfig = useRef<VoiceConfig | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const live = ["connecting", "listening", "speaking", "paused"].includes(
@@ -67,12 +74,17 @@ export default function MemberVoicePanel({
   const releaseLegacy = useCallback(() => {
     const id = callId.current;
     callId.current = null;
-    if (id && voiceConfig.current?.transport === "server_proxy") {
-      cleanup.current = api("voice/end", { ...send({ callId: id }), signal: AbortSignal.timeout(3000), keepalive: true }).catch(() => undefined);
+    if (id) {
+      // If closed during startup, wait for the ownership cookie before ending
+      // the provider call. Otherwise a late token response leaves an orphan.
+      pendingCleanup = Promise.resolve(starting.current).catch(() => undefined).then(() =>
+        api("voice/end", { ...send({ callId: id }), signal: AbortSignal.timeout(6000), keepalive: true })
+      ).catch(() => undefined);
     }
   }, []);
   const stop = useCallback(() => {
     generation.current += 1;
+    paused.current = false;
     if (timeout.current) clearTimeout(timeout.current);
     const active = agent.current;
     agent.current = null;
@@ -105,9 +117,14 @@ export default function MemberVoicePanel({
     };
   }, [releaseLegacy, configAttempt]);
   useEffect(() => {
+    const leave = () => stop();
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, [stop]);
+  useEffect(() => {
     if (!startedAt) return;
     const interval = setInterval(() => {
-      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      const seconds = Math.floor((activeMilliseconds.current + Date.now() - startedAt) / 1000);
       setElapsed(seconds);
 
     }, 1000);
@@ -117,8 +134,10 @@ export default function MemberVoicePanel({
     if (live || !configured) return;
     const current = ++generation.current;
     setError("");
+    paused.current = false;
     setPhase("connecting");
     setElapsed(0);
+    activeMilliseconds.current = 0;
     currentLines.current = [];
     updateLines.current([]);
     try {
@@ -126,16 +145,16 @@ export default function MemberVoicePanel({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((track) => track.stop());
       if (current !== generation.current) return;
-      await cleanup.current;
+      await pendingCleanup;
       const { HamsaVoiceAgent } = await import("@hamsa-ai/voice-agents-sdk");
       if (current !== generation.current) return;
       const config = voiceConfig.current;
       if (!config?.agentId) throw new Error("Voice agent unavailable");
-      const call = config.transport === "server_proxy" ? new HamsaVoiceAgent("server-proxy", { API_URL: `${window.location.origin}/api/cxa/voice` }) : new HamsaVoiceAgent();
+      const call = config.transport === "server_proxy" ? new HamsaVoiceAgent("server-proxy", { API_URL: `${window.location.origin}/api/cxa/voice` }) : new HamsaVoiceAgent({ API_URL: `${window.location.origin}/api/cxa/voice` });
       agent.current = call;
       callId.current = crypto.randomUUID();
       const append = (speaker: VoiceLine["speaker"], text: string) => {
-        if (current !== generation.current) return;
+        if (current !== generation.current || paused.current) return;
         currentLines.current = mergeVoiceLine(currentLines.current, {
           speaker,
           text,
@@ -155,10 +174,10 @@ export default function MemberVoicePanel({
       call.on("transcriptionReceived", (text) => append("member", text));
       call.on("answerReceived", (text) => append("assistant", text));
       call.on("speaking", () => {
-        if (current === generation.current) setPhase("speaking");
+        if (current === generation.current && !paused.current) setPhase("speaking");
       });
       call.on("listening", () => {
-        if (current === generation.current) setPhase("listening");
+        if (current === generation.current && !paused.current) setPhase("listening");
       });
       call.on("callEnded", () => {
         if (current !== generation.current) return;
@@ -169,10 +188,10 @@ export default function MemberVoicePanel({
         setPhase("ended");
         setStartedAt(null);
       });
-      call.on("error", () => {
+      call.on("error", (error) => {
         if (current !== generation.current) return;
         stop();
-        setError("تعذر إكمال المكالمة. أعد المحاولة أو تابع بالكتابة.");
+        setError(voiceError(error));
         setPhase("error");
       });
       timeout.current = setTimeout(() => {
@@ -183,7 +202,7 @@ export default function MemberVoicePanel({
         );
         setPhase("error");
       }, 45000);
-      await call.start({
+      starting.current = call.start({
         agentId: config.agentId,
         voiceEnablement: true,
         params: {
@@ -211,6 +230,8 @@ export default function MemberVoicePanel({
           return result.callToken;
         },
       });
+      await starting.current;
+      starting.current = null;
       if (current !== generation.current) call.end();
     } catch (e) {
       if (current !== generation.current) return;
@@ -224,7 +245,7 @@ export default function MemberVoicePanel({
             ? "لم نعثر على ميكروفون. وصّل ميكروفونًا ثم أعد المحاولة."
             : (e as Error).message === "unsupported"
               ? "المكالمات تحتاج متصفحًا يدعم الميكروفون واتصالًا آمنًا. افتح الصفحة في Chrome أو Safari، أو تابع بالكتابة."
-              : "تعذر بدء المكالمة. أعد المحاولة أو تابع بالكتابة.",
+              : voiceError(e),
       );
     }
   }, [live, configured, stop, releaseLegacy]);
@@ -246,7 +267,19 @@ export default function MemberVoicePanel({
       {configured === false && !error && <Notice>خدمة الصوت غير مهيأة حاليًا.</Notice>}
       <div className="voice-toolbar-controls">
         {!live && phase !== "idle" ? <button type="button" className="cxa-button primary" onClick={() => { if (configured === false) { autoStarted.current = false; setConfigured(null); setError(""); setConfigAttempt(n => n + 1); } else void start(); }}><Icon name="phone" size={18} />إعادة الاتصال</button> : live ? <>
-          <button type="button" className="cxa-button quiet" disabled={phase === "connecting"} onClick={() => { if (phase === "paused") { agent.current?.resume(); setPhase("listening"); } else { agent.current?.pause(); setPhase("paused"); } }}>{phase === "paused" ? "استئناف" : "إيقاف مؤقت"}</button>
+          <button type="button" className="cxa-button quiet" disabled={phase === "connecting"} onClick={() => { if (paused.current) {
+            paused.current = false;
+            setStartedAt(Date.now());
+            agent.current?.resume();
+            setPhase("listening");
+          } else {
+            paused.current = true;
+            if (startedAt !== null) activeMilliseconds.current += Date.now() - startedAt;
+            setElapsed(Math.floor(activeMilliseconds.current / 1000));
+            setStartedAt(null);
+            agent.current?.pause();
+            setPhase("paused");
+          } }}>{phase === "paused" ? "استئناف" : "إيقاف مؤقت"}</button>
           <button type="button" className="cxa-button voice-end-call" onClick={stop}>إنهاء المكالمة</button>
         </> : <p role="status">جارٍ تجهيز الاتصال…</p>}
         <small>يبدأ الميكروفون بعد موافقتك · همسة{demo ? " · بيانات تجريبية" : ""}</small>

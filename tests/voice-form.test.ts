@@ -59,3 +59,11 @@ test("questions about service choices do not overwrite the current description",
   assert.deepEqual(extractVoiceFields("وش الخيارات المتاحة؟",supportVoiceFields,"text"),{});
   assert.deepEqual(extractVoiceFields("My problem is why was my application rejected?",supportVoiceFields,"text"),{text:"why was my application rejected"});
 });
+
+test("renewal and support forms accept their own fields and ignore fields from other forms", () => {
+  assert.deepEqual(extractVoiceFields("رقم العضوية DEMO-2026", membershipVoiceFields), {membershipNumber:"DEMO-2026"});
+  assert.deepEqual(extractVoiceFields("الخدمة الفعاليات", supportVoiceFields), {service:"events"});
+  assert.deepEqual(extractVoiceFields("المدينة الرياض", supportVoiceFields), {city:"الرياض"});
+  assert.deepEqual(extractVoiceFields("membership number is DEMO-2026", supportVoiceFields), {});
+  assert.deepEqual(extractVoiceFields("الخدمة الفعاليات", membershipVoiceFields), {});
+});
