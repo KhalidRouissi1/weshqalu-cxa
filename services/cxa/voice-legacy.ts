@@ -45,23 +45,38 @@ function readGrant(request: NextRequest, session: Session): Grant | null {
     return null;
   }
 }
-async function provider(path: string, method: string, body: unknown) {
+class VoiceProviderError extends Error {
+  constructor(readonly status: number) { super("Voice provider unavailable"); }
+}
+const secretKey = () => process.env.CXA_HAMSA_API_KEY || process.env.HAMSA_SECRET_KEY || process.env.HAMSA_API_KEY || "";
+async function provider(path: string, method: string, body?: unknown, authorization?: string) {
   const response = await fetch(
-    `https://api.tryhamsa.com/v1/voice-agents/room/${path}`,
+    `https://api.tryhamsa.com/v1/voice-agents/${path.startsWith("conversation/") ? path : `room/${path}`}`,
     {
       method,
       headers: {
-        Authorization: `Token ${(process.env.CXA_HAMSA_API_KEY || process.env.HAMSA_SECRET_KEY || process.env.HAMSA_API_KEY)}`,
+        Authorization: authorization || `Token ${secretKey()}`,
         "Content-Type": "application/json",
         "User-Agent": "Mozilla/5.0",
       },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(path === "destroy" ? 3000 : 20000),
+      body: method === "GET" ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(path === "destroy" || path.endsWith("/terminate") ? 5000 : 20000),
       cache: "no-store",
     },
   );
-  if (!response.ok) throw new Error("Voice provider unavailable");
+  if (!response.ok) throw new VoiceProviderError(response.status);
   return response.json();
+}
+async function retire(grant: Grant) {
+  if (secretKey().startsWith("sk_")) {
+    // jobId comes from the provider's signed LiveKit response, never a client ID.
+    try { await provider(`conversation/${encodeURIComponent(grant.jobId)}/terminate`, "GET"); }
+    catch (error) {
+      if (!(error instanceof VoiceProviderError) || ![404, 410].includes(error.status)) throw error;
+    }
+  } else {
+    await provider("destroy", "DELETE", { roomName: grant.room });
+  }
 }
 async function context(session: Session) {
   const state = await readState();
@@ -127,6 +142,9 @@ export async function handleLegacyVoice(
     } catch {
       return json({ error: "طلب المكالمة غير صالح." }, 400);
     }
+    const authorization = secretKey().startsWith("sk_") ? request.headers.get("authorization") || "" : undefined;
+    if ((tokenRoute || initRoute) && secretKey().startsWith("sk_") && !/^CallToken ct_[A-Za-z0-9_.-]+$/.test(authorization || ""))
+      return json({ error: "رمز المكالمة غير صالح." }, 403);
     if (tokenRoute) {
       const params = body.params as Record<string, unknown> | undefined;
       const callId = params?.callId;
@@ -136,13 +154,13 @@ export async function handleLegacyVoice(
       if (existing) {
         // A disconnected call can leave its signed cookie behind. Retire only
         // this member's previous room; never block a fresh call on stale state.
-        await provider("destroy", "DELETE", { roomName: existing.room }).catch(() => undefined);
+        await retire(existing).catch(() => undefined);
       }
       const result = await provider("participant-token", "POST", {
         voiceAgentId: (process.env.CXA_HAMSA_AGENT_ID || process.env.HAMSA_AGENT_ID),
         params: { ...await context(session), ...(body.params && typeof body.params === "object" ? body.params : {}) },
         ...(process.env.CXA_HAMSA_VERSION_REF ? { versionRef: process.env.CXA_HAMSA_VERSION_REF } : {}),
-      });
+      }, authorization);
       const token = result?.data?.liveKitAccessToken;
       if (typeof token !== "string")
         throw new Error("Missing participant token");
@@ -199,18 +217,20 @@ export async function handleLegacyVoice(
         params: { ...await context(session), ...(body.params && typeof body.params === "object" ? body.params : {}) },
         ...(process.env.CXA_HAMSA_VERSION_REF ? { versionRef: process.env.CXA_HAMSA_VERSION_REF } : {}),
         channelType: "Web",
-      });
+      }, authorization);
       if (result?.success === false)
         throw new Error("Voice initialization failed");
       return json({ success: true });
     }
     if (destroyRoute && body.roomName !== grant.room)
       return json({ error: "لا يمكن إنهاء مكالمة أخرى." }, 403);
-    await provider("destroy", "DELETE", { roomName: grant.room });
+    await retire(grant);
     // Only participant-token responses replace the grant cookie. An older
     // delayed end response must not erase the cookie for a newer call.
     return json({ success: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof VoiceProviderError && error.status === 429)
+      return json({ error: "المساعد مشغول بمكالمة أخرى حاليًا. انتظر انتهاءها ثم أعد المحاولة، أو تابع بالكتابة." }, 429);
     return json({ error: "تعذر الاتصال بالمساعد الصوتي. أعد المحاولة، أو تابع بالكتابة." }, 502);
   }
 }

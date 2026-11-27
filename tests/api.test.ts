@@ -1212,3 +1212,47 @@ test("new Hamsa secrets select call tokens while legacy environment aliases stay
     assert.ok(!JSON.stringify(result.data).includes("legacy-test-only"));
   } finally {process.env = before;}
 });
+
+
+test("call-token rooms forward ephemeral authorization, terminate only owned calls, and preserve capacity errors", async () => {
+  const previousKey = process.env.CXA_HAMSA_API_KEY;
+  const originalFetch = globalThis.fetch;
+  const callId = "33333333-3333-3333-3333-333333333333";
+  const claims = {video:{room:"owned-room"},roomConfig:{agents:[{metadata:JSON.stringify({jobId:"owned-job"})}]}};
+  const token = `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
+  let busy = false, terminated = 0;
+  process.env.CXA_HAMSA_API_KEY = "sk_server-test";
+  globalThis.fetch = async (url, options) => {
+    const authorization = (options?.headers as Record<string,string>).Authorization;
+    if (String(url).endsWith("/terminate")) {
+      assert.ok(String(url).endsWith("/conversation/owned-job/terminate"));
+      assert.equal(options?.method,"GET");
+      assert.equal(authorization,"Token sk_server-test");
+      terminated++;
+      return Response.json({success:true});
+    }
+    assert.equal(authorization,"CallToken ct_ephemeral-test");
+    if (busy) return Response.json({messageKey:"ConcurrencyLimitReached"},{status:429});
+    return Response.json({success:true,data:{liveKitAccessToken:token,jobId:"owned-job"}});
+  };
+  try {
+    const route = "voice/v1/voice-agents/room/participant-token";
+    assert.equal((await request(route,"POST",{params:{callId}},memberCookie)).status,403);
+    const headers = {authorization:"CallToken ct_ephemeral-test"};
+    const started = await request(route,"POST",{params:{callId}},memberCookie,headers);
+    assert.equal(started.status,200);
+    const cookie = `${memberCookie}; ${started.cookie}`;
+    assert.equal((await request("voice/end","POST",{callId:"someone-else"},cookie)).status,403);
+    assert.equal(terminated,0);
+    assert.equal((await request("voice/end","POST",{callId},cookie)).status,200);
+    assert.equal(terminated,1);
+    busy = true;
+    const limited = await request(route,"POST",{params:{callId}},memberCookie,headers);
+    assert.equal(limited.status,429);
+    assert.match(limited.data.error,/مشغول/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey === undefined) delete process.env.CXA_HAMSA_API_KEY;
+    else process.env.CXA_HAMSA_API_KEY = previousKey;
+  }
+});

@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { extractVoiceFields, fieldAskedAbout, voiceFieldValue, type VoiceField, type VoiceFormSnapshot } from "../../services/cxa/voice-form";
-import { destinationForm, voiceDestination, type VoiceDestination } from "../../services/cxa/voice-navigation";
+import { destinationForm, voiceDestination, voiceTaskIntent, voiceFormMatchesDestination, type VoiceDestination } from "../../services/cxa/voice-navigation";
 import { Icon } from "./Shared";
 
 type Target = { reveal: () => void; snapshot: () => VoiceFormSnapshot; apply: (values: Record<string,string>) => void };
@@ -59,7 +59,7 @@ export function VoiceFormsProvider({ enabled, onOpen, onNavigate, onFormTypeChan
     }
     return { ok: true, updated };
   }, []);
-  const navigate = async (requested: unknown) => {
+  const navigate = useCallback(async (requested: unknown) => {
     const destination = voiceDestination(requested);
     if (!destination) return { ok: false, reason: "Destination unavailable" };
     focused.current = null;
@@ -71,17 +71,39 @@ export function VoiceFormsProvider({ enabled, onOpen, onNavigate, onFormTypeChan
     const deadline = Date.now() + 5000;
     do {
       const form = snapshot();
-      if (form?.formType === expected) { reveal(); return { ok: true, destination, form }; }
+      if (form && voiceFormMatchesDestination(form, destination)) { reveal(); return { ok: true, destination, form }; }
       await new Promise(resolve => setTimeout(resolve, 30));
     } while (Date.now() < deadline);
     return { ok: false, destination, reason: "Form not ready; call get_current_form again" };
-  };
+  }, [onNavigate, snapshot, reveal]);
+  const routing = useRef<{ destination: ReturnType<typeof voiceDestination>; utterances: { speaker: "member" | "assistant"; text: string }[] } | null>(null);
   const hear = useCallback((speaker: "member" | "assistant", text: string) => {
-    const form = snapshot(); if (!form) return;
+    const form = snapshot();
+    if (routing.current) { routing.current.utterances.push({ speaker, text }); return; }
+    if (speaker === "member") {
+      const destination = voiceTaskIntent(text, !!form, focused.current);
+      if (destination) {
+        const pending: { destination: NonNullable<ReturnType<typeof voiceDestination>>; utterances: { speaker: "member" | "assistant"; text: string }[] } = { destination, utterances: [{ speaker, text }] };
+        routing.current = pending;
+        void navigate(destination).then(() => {
+          const opened = snapshot();
+          if (opened && voiceFormMatchesDestination(opened, destination)) {
+            let field: string | null = null;
+            for (const utterance of pending.utterances) {
+              if (utterance.speaker === "assistant") field = fieldAskedAbout(utterance.text, opened.fields);
+              else fill(opened.id, extractVoiceFields(utterance.text, opened.fields, field));
+            }
+            focused.current = field;
+          }
+        }).finally(() => { if (routing.current === pending) routing.current = null; });
+        return;
+      }
+    }
+    if (!form) return;
     if (speaker === "assistant") {
       focused.current = fieldAskedAbout(text,form.fields);
     } else fill(form.id, extractVoiceFields(text,form.fields,focused.current));
-  }, [snapshot,fill]);
+  }, [snapshot,fill,navigate]);
   return <Context.Provider value={{ enabled, navigate, open: onOpen, register, focus, snapshot, reveal, fill, hear, activeLabel, lastUpdate }}>{children}</Context.Provider>;
 }
 export function useVoiceForms() { const value = useContext(Context); if (!value) throw new Error("Voice forms provider missing"); return value; }

@@ -2327,10 +2327,28 @@ select {
 .journey-table-wrap { overflow-x: auto; }
 .journey-table { width: 100%; border-collapse: collapse; text-align: right; }
 .journey-table td, .journey-table th { padding: 14px; border-bottom: 1px solid var(--line); }
+.journey-table th { overflow-wrap: normal; white-space: nowrap; }
+.journey-table td:first-child strong, .journey-table td small { unicode-bidi: plaintext; text-align: start; }
 .journey-table td small { display: block; color: var(--muted); font-size: .875rem; max-width: 600px; }
 .journey-log-item { border-bottom: 1px solid var(--line); padding: 14px 0; }
-.journey-admin { display: grid; gap: 20px; }
+.journey-admin { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
+.journey-admin > *, .journey-admin .journey-form-grid > * { min-width: 0; }
+.journey-admin .cxa-row.spread { flex-wrap: wrap; }
+.journey-admin .cxa-row.spread > p { flex: 1 1 220px; min-width: 0; }
+.journey-admin .cxa-panel { overflow-wrap: anywhere; }
+.journey-admin .journey-table-wrap { max-width: 100%; }
 @media (max-width: 760px) {
+ /* Stack topics and their labeled counts instead of squeezing table columns. */
+ .journey-admin .journey-table-wrap { overflow: visible; }
+ .journey-admin .journey-table, .journey-admin .journey-table tbody { display: block; width: 100%; }
+ .journey-admin .journey-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+ .journey-admin .journey-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 18px 0; border-bottom: 1px solid var(--line); gap: 16px 8px; }
+ .journey-admin .journey-table td { display: block; min-width: 0; padding: 0; border: 0; }
+ .journey-admin .journey-table td:first-child { grid-column: 1 / -1; line-height: 1.8; }
+ .journey-admin .journey-table td:first-child strong { display: block; }
+ .journey-admin .journey-table td small { margin-top: 6px; }
+ .journey-admin .journey-table td[data-label] { text-align: center; font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+ .journey-admin .journey-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; line-height: 1.6; margin-bottom: 4px; overflow-wrap: normal; }
  .membership-journey { padding: 24px 0; }
  .membership-journey h1 { font-size: 1.6rem; }
  .journey-plans, .journey-metrics, .journey-form-grid { grid-template-columns: 1fr; }
@@ -2551,3 +2569,7 @@ select {
   .voice-toolbar-transcript > div { max-height: 52dvh; min-height: 220px; }
   .member-view-membership .voice-toolbar-transcript > div, .member-view-submission .voice-toolbar-transcript > div { min-height: 100px; max-height: 30dvh; }
 }
+
+/* Let the opened form occupy the screen while the voice conversation continues. */
+.member-view-membership .member-voice-toolbar, .member-view-submission .member-voice-toolbar { position: relative; top: auto; }
+.member-view-membership .journey-form, .member-view-submission form { scroll-margin-top: 90px; }
