@@ -18,8 +18,8 @@ export async function getAppBootstrap(): Promise<AppBootstrap> {
     demoEnabled: process.env.CXA_DEMO_MODE !== "false",
     agentMode: getAIConfig() ? "ai" : "guided",
     voiceEnabled: !!(
-      process.env.CXA_HAMSA_API_KEY &&
-      process.env.CXA_HAMSA_AGENT_ID &&
+      (process.env.CXA_HAMSA_API_KEY || process.env.HAMSA_SECRET_KEY || process.env.HAMSA_API_KEY) &&
+      (process.env.CXA_HAMSA_AGENT_ID || process.env.HAMSA_AGENT_ID) &&
       process.env.CXA_SESSION_SECRET
     ),
   };

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Session } from "../../domain/types";
-import { api, send } from "../../services/cxa/client";
+import { api, send, waitForMemberSession } from "../../services/cxa/client";
 import { Brand, Icon, Notice } from "./Shared";
 import MemberView from "./MemberView";
 import dynamic from "next/dynamic";
@@ -26,7 +26,9 @@ export default function CXAApp({
     if (admin || bootstrap.session || !bootstrap.demoEnabled) return;
     // A first visit needs one session write; returning visits render immediately.
     let active = true;
-    api<SessionResult>("session", send({ role: "member", demo: true }))
+    const pending = api<SessionResult>("session", send({ role: "member", demo: true }));
+    waitForMemberSession(pending);
+    pending
       .then(result => {
         if (active) { setSession(result.session); setDemo(result.demoEnabled); }
       })
@@ -60,14 +62,15 @@ export default function CXAApp({
       setError((e as Error).message);
     }
   };
-  if (session && (!admin || session.role === "admin"))
+  const visibleSession: Session | null = session || (!admin && demo && busy && !bootstrap.session ? { role: "member", memberId: "member-demo", demo: true, expires: 0 } : null);
+  if (visibleSession && (!admin || visibleSession.role === "admin"))
     return (
       <>
         {error && <Notice error>{error}</Notice>}
-        {session.role === "admin" ? (
+        {visibleSession.role === "admin" ? (
           <AdminView onLogout={logout} />
         ) : (
-          <MemberView session={session} onLogout={logout} voiceEnabled={bootstrap.voiceEnabled} agentMode={bootstrap.agentMode} />
+          <MemberView session={visibleSession} onLogout={logout} voiceEnabled={bootstrap.voiceEnabled} agentMode={bootstrap.agentMode} />
         )}
       </>
     );

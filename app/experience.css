@@ -2461,3 +2461,63 @@ select {
 .member-answer-table table { width: 100%; border-collapse: collapse; font-size: .95em; }
 .member-answer-table th, .member-answer-table td { border: 1px solid var(--line); padding: 8px 12px; text-align: start; }
 .member-answer-table th { background: #eff7f5; font-weight: 700; }
+
+/* Compact phone chat: the conversation and composer are the primary surface. */
+.member-menu-toggle, .member-mobile-new, .member-menu-backdrop { display: none; }
+@media (max-width: 764px) {
+  .member-app { min-height: 100dvh; background: #fff; }
+  .member-topbar { position: sticky; top: 0; z-index: 40; min-height: 64px; padding: 8px 14px; gap: 12px; background: #fff; }
+  .member-menu-toggle, .member-mobile-new { display: inline-flex; align-items: center; justify-content: center; font-size: 24px; width: 40px; height: 40px; border: 0; background: transparent; }
+  .member-topbar .cxa-brand { margin-inline-end: auto; }
+  .member-topbar .member-demo-indicator, .member-topbar .member-admin-link, .member-topbar .cxa-row > button:last-child { display: none; }
+  .member-layout { display: block; min-height: calc(100dvh - 64px); }
+  .member-sidebar { display: none; }
+  .member-menu-open .member-sidebar { display: flex; flex-direction: column; position: fixed; inset-block: 64px 0; inset-inline: 0 auto; width: min(290px, 85vw); z-index: 60; padding: 24px 16px; background: #f5f8f8; border-inline-end: 1px solid var(--line); overflow-y: auto; }
+  .member-menu-open .member-sidebar nav { display: flex; flex-direction: column; position: static; background: transparent; border: 0; padding: 0; gap: 8px; }
+  .member-menu-open .member-sidebar nav button { width: 100%; min-height: 52px; flex-direction: row; justify-content: flex-start; font-size: 15px; padding: 12px 16px; }
+  .member-menu-open .member-sidebar-note { display: block; margin-top: 32px; }
+  .member-menu-open .member-demo-copy { display: block; margin-top: auto; padding-top: 24px; }
+  .member-menu-open .member-menu-backdrop { display: block; position: fixed; inset: 64px 0 0; background: #15313555; z-index: 50; border: 0; }
+  .member-workspace { padding: 20px 16px 32px; min-width: 0; }
+  .member-view-conversation .member-workspace { min-height: calc(100dvh - 64px); padding: 0 16px; display: flex; flex-direction: column; }
+  .member-view-conversation .member-welcome { margin-block: auto; padding: 34px 0 20px; text-align: center; }
+  .member-welcome-mark, .member-welcome .member-overline, .member-welcome h1 br, .member-welcome h1 > span { display: none; }
+  .member-welcome h1 { font-size: 0; margin: 0 0 14px; line-height: 1.5; }
+  .member-welcome h1::after { content: "كيف أقدر أساعدك؟"; font-size: 28px; font-weight: 600; color: var(--ink); }
+  .member-welcome > p:last-of-type { font-size: 14px; line-height: 1.9; max-width: 300px; margin: auto; }
+  .member-welcome > p:last-of-type br { display: none; }
+  .member-voice-entry { width: auto; min-height: 44px; margin: 24px auto 0; padding: 8px 16px; gap: 8px; background: #fff; color: var(--teal-dark); border: 1px solid var(--line); border-radius: 24px; }
+  .member-voice-entry small { display: none; }
+  .member-task-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+  .member-task-grid > button { width: auto; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 24px; display: flex; align-items: center; gap: 7px; box-shadow: none; background: #fff; text-align: center; }
+  .member-task-grid > button > strong { font-size: 12px; font-weight: 500; }
+  .member-task-grid > button > span, .member-task-grid > button > svg:last-child { display: none; }
+  .member-task-grid > button > svg:first-child { width: 16px; height: 16px; margin: 0; }
+  .member-agent-mode { display: none; }
+  .member-view-conversation .member-composer-dock, .member-view-conversation .member-workspace:not(.has-conversation) .member-composer-dock { position: sticky; bottom: 0; margin-top: auto; width: 100%; padding: 12px 0 max(10px, env(safe-area-inset-bottom)); background: #fff; z-index: 20; }
+  .member-composer { border-radius: 24px; padding: 10px 12px; background: #f3f6f6; border: 1px solid #e5ebeb; box-shadow: none; align-items: flex-end; }
+  .member-composer textarea { font-size: 16px; line-height: 1.6; min-height: 52px; max-height: 140px; background: transparent; }
+  .member-composer > button { width: 38px; height: 38px; min-width: 38px; border-radius: 50%; }
+  .member-composer-hint { font-size: 10px; line-height: 1.5; padding: 5px 8px 0; margin-bottom: 0; }
+  .member-conversation-heading { position: sticky; top: 64px; z-index: 15; background: #fff; padding-block: 12px; margin: 0; }
+  .member-conversation-heading .cxa-text-button { display: none; }
+  .member-thread { padding-block: 12px; }
+  .member-thread-end { scroll-margin-block-end: 170px; }
+  .member-question { max-width: 92%; }
+  .member-answer-text { font-size: 15px; line-height: 1.9; overflow-wrap: anywhere; }
+  .member-voice-toolbar { position: sticky; top: 64px; margin: 10px 0; }
+}
+
+@media (max-width: 760px) {
+  .member-layout { padding-bottom: 0; }
+  .member-topbar { height: 64px; }
+  .member-topbar .cxa-brand-mark { width: 36px; height: 36px; }
+  .member-topbar .cxa-brand strong { font-size: 20px; }
+  .member-topbar .cxa-brand small { font-size: 9px; }
+}
+
+.member-mobile-account { display: none; }
+@media (max-width: 760px) {
+  .member-menu-open .member-mobile-account { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14px; }
+  .member-mobile-account button { text-align: start; padding: 0; background: none; border: 0; color: var(--muted); }
+}

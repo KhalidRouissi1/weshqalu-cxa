@@ -46,7 +46,7 @@ import {
   storageKind,
   transaction,
 } from "../../../../lib/cxa/store";
-import { analyzeFeedback, structuredAI } from "../../../../services/cxa/ai";
+import { structuredAI } from "../../../../services/cxa/ai";
 import { insertFeedback } from "../../../../services/cxa/feedback";
 import { handleVoice } from "../../../../services/cxa/voice";
 import { membershipStatus } from "../../../../services/cxa/membership";
@@ -173,16 +173,6 @@ async function handle(
         body.demo === true &&
         demoEnabled()
       ) {
-        await transaction((state) => {
-          if (!state.members.some((m) => m.id === "member-demo"))
-            state.members.push({
-              id: "member-demo",
-              name: "عضو تجريبي",
-              demo: true,
-              membershipStatus: "pending",
-              updatedAt: new Date().toISOString(),
-            });
-        });
         issuedSession = setSession(response, {
           role: "member",
           memberId: "member-demo",
@@ -277,7 +267,7 @@ async function handle(
       );
       if (existing)
         return json({ feedbackId: existing.feedbackId, duplicate: true });
-      const analysis = await analyzeFeedback(text);
+      const analysis = analyzeRules(text);
       return json(
         await transaction((state) => {
           const repeated = state.integrationEvents.find(
@@ -421,7 +411,7 @@ async function handle(
         !Object.hasOwn(services, body.service as string)
       )
         fail(400, "الخدمة غير صالحة.");
-      const analysis = await analyzeFeedback(text);
+      const analysis = analyzeRules(text);
       const context =
         body.context === undefined ? undefined : string(body.context, 1, 8000);
       let details: SubmissionDetails | undefined;
@@ -1026,3 +1016,6 @@ export const GET = handle;
 export const POST = handle;
 export const PATCH = handle;
 export const DELETE = handle;
+
+// Allow bounded AI calls and database work to finish on hosted functions.
+export const maxDuration = 60;

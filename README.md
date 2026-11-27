@@ -90,3 +90,12 @@ See [UX redesign and verification](docs/UX_REDESIGN.md), [integration contract](
 Real Replit connectivity, official knowledge approval, genuine association data, and a verified PostgreSQL deployment require those external systems. Billing, organization benchmarking, and scheduled delivery of reports are future work. Live voice is active through the new authenticated CXA integration; the original Tabuk voice service remains available as a reference.
 
 For a local demo that stays running after the starting terminal closes, run `npm run build` and then `npm run start:local`. This starts a detached local process; its PID and logs are in ignored `.data/server.pid` and `.data/server.log`. Running `start:local` again reuses a healthy existing app.
+
+
+### Phone and hosted performance
+
+The member chat renders while its demo session connects. New conversation cancels pending replies. Common greetings, membership choices and simple form shortcuts use the built-in approved prototype information without waiting for an AI provider; other text requests keep the configured OpenAI provider and fall back to guided help after a bounded wait. Note submissions use immediate rule-based classification.
+
+Postgres loads collections in a batched query and writes only changed/deleted rows, retaining the existing transaction lock and data format. Production still requires persistent Postgres; local file storage is for a single local process.
+
+Hamsa accepts the existing `CXA_HAMSA_API_KEY` and `CXA_HAMSA_AGENT_ID` settings. Legacy keys use the authenticated server room proxy; newer `sk_` keys use server-minted call tokens. `HAMSA_SECRET_KEY` / `HAMSA_API_KEY` and `HAMSA_AGENT_ID` also work. Keys remain server-only. A 401/403 from Hamsa indicates a provider credential or permission problem; changing frontend code cannot grant permissions to a rejected key.

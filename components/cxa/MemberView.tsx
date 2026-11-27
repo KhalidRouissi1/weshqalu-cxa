@@ -19,7 +19,7 @@ import type { AgentAction, AgentResult, AgentRun } from "../../domain/agent";
 import type { ApplicationSummary } from "../../domain/membership";
 const AgentActionCard = dynamic(() => import("./AgentActionCard"), { loading: () => <p role="status">جارٍ فتح مسودة الطلب…</p> });
 import { VoiceFormsProvider } from "./VoiceForms";
-import AnswerMarkdown from "./AnswerMarkdown";
+const AnswerMarkdown = dynamic(() => import("./AnswerMarkdown"));
 import SourceDialog from "./SourceDialog";
 
 type Membership = {
@@ -64,6 +64,7 @@ export default function MemberView({
   voiceEnabled: boolean;
   agentMode: "ai" | "guided";
 }) {
+  const [mobileMenu, setMobileMenu] = useState(false);
   const [journeyRecord, setJourneyRecord] = useState<ApplicationSummary>();
   const [journeyStep, setJourneyStep] = useState<"choose" | "apply">("choose");
   const [journeyKind, setJourneyKind] = useState<"new" | "renewal">("new");
@@ -90,6 +91,8 @@ export default function MemberView({
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"question" | "feedback">("question");
   const [busy, setBusy] = useState(false);
+  const pendingQuestion = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingQuestion.current?.abort(), []);
   const [error, setError] = useState("");
   const [requestError, setRequestError] = useState("");
   const [listError, setListError] = useState("");
@@ -182,6 +185,8 @@ export default function MemberView({
   };
   const ask = async (question: string, feedback = false) => {
     if (busy || question.trim().length < (feedback ? 5 : 2)) return;
+    const controller = new AbortController();
+    pendingQuestion.current = controller;
     setBusy(true);
     setError("");
     setView("conversation");
@@ -193,7 +198,7 @@ export default function MemberView({
       if (feedback) {
         const request = await api<Request>(
           "feedback",
-          send({ text: question }),
+          { ...send({ text: question }), signal: controller.signal },
         );
         setTurns((previous) =>
           previous.map((t) => (t.id === id ? { ...t, request } : t)),
@@ -210,8 +215,9 @@ export default function MemberView({
         const history = turns.slice(-3).flatMap(t => [{ role: "user", content: t.question.slice(0, 1000) }, ...(t.answer ? [{ role: "assistant", content: t.answer.text.slice(0, 1000) }] : [])]);
         const result = await api<{ answer: Answer; analysis: Analysis; questionId: string; agent: AgentRun }>(
           "assistant",
-          send({ text: question, context, history, formType: activeFormType }),
+          { ...send({ text: question, context, history, formType: activeFormType }), signal: controller.signal },
         );
+        if (controller.signal.aborted) return;
         const membership: Membership | undefined = result.agent.membership;
         setTurns((previous) =>
           previous.map((t) =>
@@ -220,12 +226,17 @@ export default function MemberView({
         );
       }
     } catch (e) {
+      if (controller.signal.aborted) return;
       setTurns((previous) => previous.filter((t) => t.id !== id));
       setText(question);
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (pendingQuestion.current === controller) { pendingQuestion.current = null; setBusy(false); }
     }
+  };
+  const resetConversation = () => {
+    pendingQuestion.current?.abort(); pendingQuestion.current = null;
+    setBusy(false); setTurns([]); setText(""); setMode("question"); setError(""); setView("conversation"); setMobileMenu(false);
   };
   const showMembership = async () => {
     setBusy(true);
@@ -337,10 +348,12 @@ export default function MemberView({
   );
   return (
     <VoiceFormsProvider enabled={voiceEnabled} onOpen={() => setVoiceOpen(true)} onFormTypeChange={setActiveFormType} onNavigate={navigateByVoice}>
-    <div className="member-app">
+    <div className={`member-app member-view-${view} ${mobileMenu ? "member-menu-open" : ""}`}>
       <header className="member-topbar">
+        <button type="button" className="member-menu-toggle cxa-icon-button" aria-label="القائمة" aria-expanded={mobileMenu} onClick={() => setMobileMenu(v => !v)}>☰</button>
         <Brand />
         <div className="cxa-row">
+          <button className="member-mobile-new cxa-icon-button" aria-label="محادثة جديدة" onClick={resetConversation}>＋</button>
           {session.demo && (
             <span
               className="member-demo-indicator"
@@ -359,10 +372,11 @@ export default function MemberView({
           </button>
         </div>
       </header>
+      {mobileMenu && <button className="member-menu-backdrop" aria-label="إغلاق القائمة" onClick={() => setMobileMenu(false)} />}
       <div className="member-layout">
         <aside className="member-sidebar">
           <p className="member-nav-label">مساحتك</p>
-          <nav aria-label="خدمات العضو">
+          <nav aria-label="خدمات العضو" onClick={() => setMobileMenu(false)}>
             <button
               className={view === "conversation" ? "active" : ""}
               aria-current={view === "conversation" ? "page" : undefined}
@@ -405,6 +419,7 @@ export default function MemberView({
               الفريق.
             </p>
           </div>
+          <div className="member-mobile-account"><a href="/admin">مساحة الفريق</a><button onClick={onLogout}>تسجيل الخروج</button></div>
           {session.demo && (
             <small className="member-demo-copy">
               نموذج مستقل بمحتوى تجريبي. حساب العرض مشترك؛ استخدم بيانات
@@ -497,11 +512,8 @@ export default function MemberView({
                       </div>
                       <button
                         className="cxa-text-button"
-                        disabled={busy}
                         onClick={() => {
-                          setTurns([]);
-                          setMode("question");
-                          setError("");
+                          resetConversation();
                         }}
                       >
                         محادثة جديدة <span aria-hidden="true">＋</span>

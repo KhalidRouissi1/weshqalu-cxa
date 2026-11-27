@@ -179,7 +179,7 @@ test("Responses tool calls execute approved tools, preserve call IDs, and only p
     return Response.json({ status: "completed", output });
   }) as typeof fetch;
   try {
-    const before = await readState(); const result = await call("assistant", "POST", { text: "جهز طلب عضوية طالب" });
+    const before = await readState(); const result = await call("assistant", "POST", { text: "أرغب في تجهيز طلب عضوية طالب يناسب دراستي الحالية" });
     assert.equal(result.data.agent.mode, "ai"); assert.equal(result.data.agent.actions[0].status, "draft");
     assert.equal(bodies.length, 3); assert.equal(bodies[0].store, false);
     assert.ok((bodies[1].input as {type:string;call_id:string}[]).some(i => i.type === "function_call_output" && i.call_id === "options"));
@@ -269,4 +269,20 @@ test("old local stores gain the draft collection without losing records", async 
   const legacy = { ...state } as Partial<typeof state>; delete legacy.agentActions;
   await writeFile(process.env.CXA_DATA_FILE!, JSON.stringify(legacy));
   const upgraded = await readState(); assert.deepEqual(upgraded.agentActions, []); assert.equal(upgraded.feedback.length, count);
+});
+
+test("greetings and membership choices answer without waiting on configured AI", async () => {
+  const key = process.env.CXA_OPENAI_API_KEY;
+  process.env.CXA_OPENAI_API_KEY = "configured-but-not-needed";
+  globalThis.fetch = async () => { throw new Error("Common questions must not call AI"); };
+  try {
+    for (const text of ["hi", "ما أنواع العضويات؟", "شو العضويات الموجودة حاليا"]) {
+      const result = await call("assistant", "POST", {text});
+      assert.equal(result.status, 200);
+      assert.equal(result.data.agent.mode, "guided");
+      assert.equal(result.data.answer.handoff, false);
+      if (text !== "hi") assert.match(result.data.answer.text, /عضوية الطالب/);
+      assert.deepEqual(result.data.agent.actions, []);
+    }
+  } finally { process.env.CXA_OPENAI_API_KEY = key; globalThis.fetch = originalFetch; }
 });

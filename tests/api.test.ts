@@ -760,6 +760,7 @@ test("voice config exposes only the selected agent and approved member context",
   assert.equal(context.membership.demo, true);
   assert.ok(context.knowledge.length);
   assert.ok(!JSON.stringify(result.data).includes("private-test-voice-key"));
+  assert.equal(result.data.transport, "server_proxy");
   assert.equal(result.headers.get("cache-control"), "no-store");
 });
 test("call tokens use server-owned agent and caller identity and never expose the secret", async () => {
@@ -789,7 +790,7 @@ test("call tokens use server-owned agent and caller identity and never expose th
     assert.deepEqual(result.data, { callToken: "ct_single-use-test-token" });
     assert.equal(result.headers.get("cache-control"), "no-store");
     assert.equal((await request("voice/call-token", "GET", undefined, memberCookie)).status, 404);
-    assert.equal((await request("voice/v1/voice-agents/room/destroy", "DELETE", {}, memberCookie)).status, 404);
+    assert.equal((await request("voice/v1/voice-agents/room/destroy", "DELETE", {}, memberCookie)).status, 403);
     assert.equal(calls, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -1160,4 +1161,45 @@ test("restored operational filters validate unknown priorities and archive modes
         .status,
       400,
     );
+});
+
+
+test("legacy Hamsa server proxy binds the room to its member and retains form tools", async () => {
+  const originalFetch = globalThis.fetch;
+  const claims = {video:{room:"test-room"},roomConfig:{agents:[{metadata:JSON.stringify({jobId:"test-job"})}]}};
+  const token = `header.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.voiceAgentId, "configured-member-agent");
+    if (String(url).endsWith("participant-token")) return Response.json({success:true,data:{liveKitAccessToken:token,jobId:"test-job"}});
+    assert.ok(String(url).endsWith("conversation-init"));
+    assert.equal(body.jobId,"test-job");
+    assert.deepEqual(body.tools.map((t: {function:{name:string}}) => t.function.name), ["open_member_page"]);
+    return Response.json({success:true});
+  };
+  try {
+    const result = await request("voice/v1/voice-agents/room/participant-token", "POST", {params:{callId:"11111111-1111-1111-1111-111111111111"},voiceAgentId:"attacker"}, memberCookie);
+    assert.equal(result.status,200);
+    assert.equal(result.data.data.liveKitAccessToken,token);
+    const cookie = `${memberCookie}; ${result.cookie}`;
+    const init = await request("voice/v1/voice-agents/room/conversation-init", "POST", {jobId:"test-job",tools:[{function:{name:"open_member_page"}},{function:{name:"unsafe_tool"}}]},cookie);
+    assert.equal(init.status,200);
+    assert.equal((await request("voice/v1/voice-agents/room/conversation-init","POST",{jobId:"other-job"},cookie)).status,403);
+  } finally {globalThis.fetch = originalFetch;}
+});
+
+
+test("new Hamsa secrets select call tokens while legacy environment aliases stay supported", async () => {
+  const before = {...process.env};
+  try {
+    process.env.CXA_HAMSA_API_KEY = "sk_test-not-a-real-key";
+    assert.equal((await request("voice/config", "GET", undefined, memberCookie)).data.transport,"call_token");
+    delete process.env.CXA_HAMSA_API_KEY; delete process.env.CXA_HAMSA_AGENT_ID;
+    process.env.HAMSA_SECRET_KEY = "legacy-test-only"; process.env.HAMSA_AGENT_ID = "configured-member-agent";
+    const result = await request("voice/config", "GET", undefined, memberCookie);
+    assert.equal(result.data.enabled,true);
+    assert.equal(result.data.transport,"server_proxy");
+    assert.equal(result.data.agentId,"configured-member-agent");
+    assert.ok(!JSON.stringify(result.data).includes("legacy-test-only"));
+  } finally {process.env = before;}
 });
