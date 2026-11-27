@@ -1,3 +1,4 @@
+import { handleLegacyVoice } from "./voice-legacy";
 import { NextRequest, NextResponse } from "next/server";
 import { Session } from "../../domain/types";
 import { rateLimit } from "../../lib/cxa/auth";
@@ -14,10 +15,11 @@ export async function handleVoice(
 ) {
   if (session.role !== "member")
     return json({ error: "المكالمة متاحة لحساب العضو." }, 403);
-  const agentId = process.env.CXA_HAMSA_AGENT_ID?.trim();
-  const key = process.env.CXA_HAMSA_API_KEY?.trim();
+  const agentId = (process.env.CXA_HAMSA_AGENT_ID || process.env.HAMSA_AGENT_ID)?.trim();
+  const key = (process.env.CXA_HAMSA_API_KEY || process.env.HAMSA_SECRET_KEY || process.env.HAMSA_API_KEY)?.trim();
   const enabled = !!(key && agentId && process.env.CXA_SESSION_SECRET);
   const route = path.join("/");
+  if (route.startsWith("v1/") || route === "end") return handleLegacyVoice(request, path, session);
   if (request.method === "GET" && route === "config") {
     if (!enabled) return json({ enabled: false, provider: "hamsa", maxSeconds: 300 });
     const state = await readState();
@@ -26,7 +28,7 @@ export async function handleVoice(
       note: "تعذر قراءة حالة العضوية.",
     }));
     return json({
-      enabled: true, provider: "hamsa", maxSeconds: 300, agentId,
+      enabled: true, provider: "hamsa", maxSeconds: 300, agentId, transport: key!.startsWith("sk_") ? "call_token" : "server_proxy",
       params: { member_context: JSON.stringify({
         demo: session.demo, membership,
         knowledge: state.knowledge

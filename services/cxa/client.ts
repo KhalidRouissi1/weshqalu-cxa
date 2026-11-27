@@ -1,8 +1,11 @@
+let sessionPending: Promise<unknown> | null = null;
+export function waitForMemberSession(pending: Promise<unknown>) { sessionPending = pending; pending.finally(() => { if (sessionPending === pending) sessionPending = null; }).catch(() => undefined); }
 export async function api<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(25000);
+  if (path !== "session" && sessionPending) await sessionPending;
+  const timeout = AbortSignal.timeout(20000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const response = await fetch(`/api/cxa/${path}`, {
     ...options,

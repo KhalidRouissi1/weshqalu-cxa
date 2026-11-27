@@ -28,7 +28,7 @@ const labels: Record<Phase, string> = {
 function endCall(agent: HamsaVoiceAgent | null) {
   agent?.end();
 }
-type VoiceConfig = { enabled: boolean; agentId?: string; params?: Record<string, unknown> };
+type VoiceConfig = { enabled: boolean; transport?: "server_proxy" | "call_token"; agentId?: string; params?: Record<string, unknown> };
 export default function MemberVoicePanel({
   lines,
   onLines,
@@ -116,7 +116,7 @@ export default function MemberVoicePanel({
       if (current !== generation.current) return;
       const config = voiceConfig.current;
       if (!config?.agentId) throw new Error("Voice agent unavailable");
-      const call = new HamsaVoiceAgent();
+      const call = config.transport === "server_proxy" ? new HamsaVoiceAgent("server-proxy", { API_URL: `${window.location.origin}/api/cxa/voice` }) : new HamsaVoiceAgent();
       agent.current = call;
       const append = (speaker: VoiceLine["speaker"], text: string) => {
         if (current !== generation.current) return;
@@ -170,7 +170,7 @@ export default function MemberVoicePanel({
         agentId: config.agentId,
         voiceEnablement: true,
         params: {
-          ...config.params,
+          ...config.params, callId: crypto.randomUUID(),
           member_context: JSON.stringify({ ...JSON.parse(String(config.params?.member_context || "{}")), current_form: formsRef.current.snapshot() }),
         },
         tools: [
@@ -187,7 +187,7 @@ export default function MemberVoicePanel({
             return formsRef.current.fill(input.form_id, { [input.field]: input.value });
           } },
         ],
-        callToken: async () => {
+        callToken: config.transport === "server_proxy" ? undefined : async () => {
           if (current !== generation.current) throw new Error("Call cancelled");
           const result = await api<{ callToken: string }>("voice/call-token", { method: "POST" });
           if (current !== generation.current) throw new Error("Call cancelled");

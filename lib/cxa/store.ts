@@ -75,6 +75,7 @@ async function postgresTransaction<T>(
 ): Promise<T> {
   globalStore.cxaPool ??= new Pool({
     connectionString: process.env.CXA_DATABASE_URL,
+    max: 5, connectionTimeoutMillis: 8000, query_timeout: 12000,
   });
   const client = await globalStore.cxaPool.connect();
   try {
@@ -88,13 +89,7 @@ async function postgresTransaction<T>(
     }
     await client.query("SELECT pg_advisory_xact_lock(88742026)");
     // All names are a closed constant list. Old Tabuk tables are never read or altered.
-    for (const table of tables)
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS ${tableName(table)} (id TEXT PRIMARY KEY, payload JSONB NOT NULL)`,
-      );
-    await client.query(
-      "CREATE TABLE IF NOT EXISTS cxa_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)",
-    );
+    await client.query(tables.map(table => `CREATE TABLE IF NOT EXISTS ${tableName(table)} (id TEXT PRIMARY KEY, payload JSONB NOT NULL)`).concat("CREATE TABLE IF NOT EXISTS cxa_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)").join(";"));
     const ready = await client.query(
       "SELECT version FROM cxa_meta WHERE id = 1",
     );
@@ -106,27 +101,25 @@ async function postgresTransaction<T>(
     const migrateTasks = !taskMigration.rowCount;
     const fresh = !ready.rowCount;
     const state = fresh ? initialState() : emptyState();
-    if (!fresh)
-      for (const table of tables) {
-        const result = await client.query(
-          `SELECT payload FROM ${tableName(table)}`,
-        );
-        (state[table] as unknown[]) = result.rows.map((row) => row.payload);
-      }
+    if (!fresh) {
+      const result = await client.query(tables.map(table => `SELECT '${table}' AS collection, payload FROM ${tableName(table)}`).join(" UNION ALL "));
+      for (const row of result.rows) (state[row.collection as typeof tables[number]] as unknown[]).push(row.payload);
+    }
+    const previous = new Map(tables.map(table => [table, new Map((fresh ? [] : state[table] as {id: string}[]).map(entry => [entry.id, JSON.stringify(entry)]))]));
     restoreOperationalState(state, migrateTasks);
     const result = await change(state);
     if (persist || fresh || migrateTasks) {
       for (const table of tables) {
         const entries = state[table] as { id: string }[];
-        await client.query(
-          `DELETE FROM ${tableName(table)} WHERE NOT (id = ANY($1::text[]))`,
-          [entries.map((e) => e.id)],
+        const before = previous.get(table)!;
+        const ids = new Set(entries.map(entry => entry.id));
+        const removed = [...before.keys()].filter(id => !ids.has(id));
+        const changed = entries.filter(entry => before.get(entry.id) !== JSON.stringify(entry));
+        if (removed.length) await client.query(`DELETE FROM ${tableName(table)} WHERE id = ANY($1::text[])`, [removed]);
+        if (changed.length) await client.query(
+          `INSERT INTO ${tableName(table)} (id, payload) SELECT entry->>'id', entry FROM jsonb_array_elements($1::jsonb) AS entry ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload`,
+          [JSON.stringify(changed)],
         );
-        for (const entry of entries)
-          await client.query(
-            `INSERT INTO ${tableName(table)} (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload`,
-            [entry.id, JSON.stringify(entry)],
-          );
       }
       await client.query(
         "INSERT INTO cxa_meta (id, version) VALUES (1, 1), (2, 1) ON CONFLICT (id) DO NOTHING",
